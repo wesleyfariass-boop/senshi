@@ -575,10 +575,6 @@ async function carregarPedidos() {
   }
 }
 
-async function carregarCardapio() {
-  try {
-    const itens = await api('/api/admin/menu');
-
 /* Pedidos para entrega no topo da aba Entregadores: os que esperam um
    entregador e os que já estão em entrega. Usa os pedidos do dia já
    carregados por carregarPedidos (atualiza sozinho a cada 5s). */
@@ -595,6 +591,10 @@ function renderPedidosParaEntrega() {
   el.innerHTML = html || '<p>Nenhum pedido para entrega agora.</p>';
   ligarBotoesPedido(el);
 }
+
+async function carregarCardapio() {
+  try {
+    const itens = await api('/api/admin/menu');
 
     $('#listaCardapio').innerHTML = itens.map((m) => `
       <div class="item">
