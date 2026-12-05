@@ -209,11 +209,17 @@ function pixPayload(chave, valor, txid) {
 const SONS_ALERTA_VALIDOS = ['bip-duplo', 'apito', 'sino', 'bip-longo', 'toque-curto'];
 
 /* Entregador cadastrado, no formato da API (nunca devolve a senha). */
+const ONLINE_JANELA_MS = 5 * 60 * 1000; // app do entregador consulta a cada 5s
+function courierOnline(c) {
+  if (!c || !c.last_seen) return false;
+  return Date.now() - new Date(c.last_seen).getTime() <= ONLINE_JANELA_MS;
+}
 function courierPublic(c) {
   if (!c) return null;
   return {
     id: c.id, name: c.name, phone: c.phone, pixKey: c.pix_key || '',
     photo: c.photo || null, active: !!c.active, createdAt: c.created_at,
+    lastSeen: c.last_seen || null, online: courierOnline(c),
   };
 }
 
@@ -378,6 +384,7 @@ async function initDb() {
       pix_key TEXT NOT NULL DEFAULT '',
       password_hash TEXT NOT NULL,
       active BOOLEAN NOT NULL DEFAULT TRUE,
+      last_seen TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE TABLE IF NOT EXISTS cash_registers (
@@ -412,6 +419,7 @@ async function initDb() {
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_id INTEGER;
     ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS featured BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS etapa TEXT NOT NULL DEFAULT 'recebido';
+    ALTER TABLE couriers ADD COLUMN IF NOT EXISTS last_seen TIMESTAMPTZ;
   `);
 
   // Seed das configurações (só na primeira vez).
@@ -585,6 +593,12 @@ async function requireDelivery(req, res, next) {
         return res.status(401).json({ error: 'Cadastro desativado. Fale com o SENSHI.' });
       }
       req.courier = rows[0];
+      // Marca a atividade: o app consulta as ofertas a cada 5s, então quem
+      // estiver logado fica com last_seen sempre fresco (online no ADM).
+      try {
+        await pool.query('UPDATE couriers SET last_seen = now() WHERE id = $1', [req.courierId]);
+        req.courier.last_seen = new Date().toISOString();
+      } catch { /* atividade não pode quebrar o acesso */ }
     } catch {
       return res.status(401).json({ error: 'Não autorizado. Entre de novo.' });
     }
@@ -669,6 +683,32 @@ app.post('/api/delivery/login', asyncHandler(async (req, res) => {
 /* Dados do entregador logado (nome, foto, Pix) — ou null no código compartilhado. */
 app.get('/api/delivery/me', requireDelivery, asyncHandler(async (req, res) => {
   res.json({ courier: courierPublic(req.courier) });
+}));
+
+/* Corridas e ganhos do entregador logado: quantas corridas ele já fez
+   (total e hoje) e quanto já ganhou com as taxas das corridas finalizadas
+   (etapa entregue). Só vale para conta cadastrada — no código compartilhado
+   não dá para saber quem é o entregador, então volta zerado. */
+app.get('/api/delivery/stats', requireDelivery, asyncHandler(async (req, res) => {
+  if (!req.courierId) {
+    return res.json({ registrado: false, corridasTotal: 0, corridasHoje: 0, ganhosTotal: 0, ganhosHoje: 0 });
+  }
+  const hoje = nowInTZ().date;
+  const total = await pool.query(
+    `SELECT COUNT(*)::int AS n, COALESCE(SUM(delivery_fee), 0) AS g
+     FROM orders WHERE courier_id = $1 AND etapa = 'entregue'`,
+    [req.courierId]
+  );
+  const dia = await pool.query(
+    `SELECT COUNT(*)::int AS n, COALESCE(SUM(delivery_fee), 0) AS g
+     FROM orders WHERE courier_id = $1 AND etapa = 'entregue' AND order_date = $2`,
+    [req.courierId, hoje]
+  );
+  res.json({
+    registrado: true,
+    corridasTotal: total.rows[0].n, ganhosTotal: Math.round(Number(total.rows[0].g) * 100) / 100,
+    corridasHoje: dia.rows[0].n, ganhosHoje: Math.round(Number(dia.rows[0].g) * 100) / 100,
+  });
 }));
 
 /* Entregador cadastrado muda os próprios dados (nome, WhatsApp, foto, Pix). */
@@ -959,12 +999,64 @@ function orderOut(r) {
   };
 }
 
-/* Entregadores cadastrados (ADM): lista com foto, nome, telefone e Pix. */
+/* Entregadores cadastrados (ADM): lista com foto, nome, telefone, Pix, online
+   e as corridas e ganhos de cada um (hoje e no total). */
 app.get('/api/admin/couriers', requireAdmin, asyncHandler(async (req, res) => {
+  const hoje = nowInTZ().date;
   const { rows } = await pool.query(
-    'SELECT id, name, phone, photo, pix_key, active, created_at FROM couriers ORDER BY name'
+    `SELECT c.id, c.name, c.phone, c.photo, c.pix_key, c.active, c.last_seen, c.created_at,
+       COUNT(CASE WHEN o.etapa = 'entregue' THEN 1 END)::int AS corridas_total,
+       COALESCE(SUM(CASE WHEN o.etapa = 'entregue' THEN o.delivery_fee ELSE 0 END), 0) AS ganhos_total,
+       COUNT(CASE WHEN o.etapa = 'entregue' AND o.order_date = $1 THEN 1 END)::int AS corridas_hoje,
+       COALESCE(SUM(CASE WHEN o.etapa = 'entregue' AND o.order_date = $1 THEN o.delivery_fee ELSE 0 END), 0) AS ganhos_hoje
+     FROM couriers c LEFT JOIN orders o ON o.courier_id = c.id
+     GROUP BY c.id, c.name, c.phone, c.photo, c.pix_key, c.active, c.last_seen, c.created_at
+     ORDER BY c.name`,
+    [hoje]
   );
-  res.json(rows.map(courierPublic));
+  res.json(rows.map((c) => ({
+    ...courierPublic(c),
+    corridasTotal: c.corridas_total, corridasHoje: c.corridas_hoje,
+    ganhosTotal: Math.round(Number(c.ganhos_total) * 100) / 100,
+    ganhosHoje: Math.round(Number(c.ganhos_hoje) * 100) / 100,
+  })));
+}));
+
+/* Perfil completo de um entregador (ADM): foto, nome, telefone, Pix, online
+   (com a última vez visto), corridas e ganhos (hoje e total) e a corrida
+   atual dele, se ele estiver com uma. */
+app.get('/api/admin/couriers/:id', requireAdmin, asyncHandler(async (req, res) => {
+  const { rows } = await pool.query(
+    'SELECT id, name, phone, photo, pix_key, active, last_seen, created_at FROM couriers WHERE id = $1',
+    [req.params.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'Entregador não encontrado.' });
+  const c = rows[0];
+  const hoje = nowInTZ().date;
+  const total = await pool.query(
+    `SELECT COUNT(*)::int AS n, COALESCE(SUM(delivery_fee), 0) AS g
+     FROM orders WHERE courier_id = $1 AND etapa = 'entregue'`, [c.id]);
+  const dia = await pool.query(
+    `SELECT COUNT(*)::int AS n, COALESCE(SUM(delivery_fee), 0) AS g
+     FROM orders WHERE courier_id = $1 AND etapa = 'entregue' AND order_date = $2`, [c.id, hoje]);
+  const atual = await pool.query(
+    `SELECT id, daily_number, order_date, customer_name, customer_phone, customer_address,
+            total, etapa, delivery_fee, courier_arrived, status
+     FROM orders WHERE courier_id = $1 AND etapa IN ('preparacao','saiu') AND status = 'accepted'
+     ORDER BY order_date DESC, daily_number DESC LIMIT 1`, [c.id]);
+  const a = atual.rows[0];
+  res.json({
+    ...courierPublic(c),
+    corridasTotal: total.rows[0].n, ganhosTotal: Math.round(Number(total.rows[0].g) * 100) / 100,
+    corridasHoje: dia.rows[0].n, ganhosHoje: Math.round(Number(dia.rows[0].g) * 100) / 100,
+    corridaAtual: a ? {
+      id: a.id, dailyNumber: a.daily_number, date: a.order_date,
+      customer: { name: a.customer_name, phone: a.customer_phone, address: a.customer_address },
+      total: Number(a.total), etapa: a.etapa,
+      deliveryFee: a.delivery_fee != null ? Number(a.delivery_fee) : null,
+      courierArrived: !!a.courier_arrived, status: a.status,
+    } : null,
+  });
 }));
 
 /* ADM desativa (ou reativa) um entregador — ele não entra mais no app. */
@@ -973,7 +1065,7 @@ app.patch('/api/admin/couriers/:id', requireAdmin, asyncHandler(async (req, res)
   if (typeof active !== 'boolean') return res.status(400).json({ error: 'Informe se ativa ou desativa.' });
   const { rows } = await pool.query(
     `UPDATE couriers SET active = $2 WHERE id = $1
-     RETURNING id, name, phone, photo, pix_key, active, created_at`,
+     RETURNING id, name, phone, photo, pix_key, active, last_seen, created_at`,
     [req.params.id, active]
   );
   if (!rows.length) return res.status(404).json({ error: 'Entregador não encontrado.' });
