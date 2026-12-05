@@ -10,6 +10,50 @@ let STORE = null;
 let cart = {}; // id -> qty
 let payment = null;
 let categoriaAtiva = 'Todos';
+let pedidoAcompanhado = null;
+let timerAcompanhamento = null;
+
+const ETAPAS = [
+  { id: 'recebido', nome: 'Recebido' },
+  { id: 'preparacao', nome: 'Em preparação' },
+  { id: 'saiu', nome: 'Saiu para entrega' },
+  { id: 'entregue', nome: 'Entregue' },
+];
+
+/* Acompanhamento do pedido: 4 etapas, a atual marcada, atualizando sozinha. */
+function etapasHTML(etapaAtual) {
+  const idx = Math.max(0, ETAPAS.findIndex((e) => e.id === etapaAtual));
+  return `<div class="etapas">` + ETAPAS.map((e, i) => {
+    const cls = i < idx ? 'feita' : i === idx ? 'atual' : 'futura';
+    return `<div class="etapa ${cls}"><span class="etapa-bola">${i < idx ? '✓' : i + 1}</span><span class="etapa-nome">${e.nome}</span></div>`;
+  }).join('') + `</div>`;
+}
+
+async function atualizarAcompanhamento() {
+  if (!pedidoAcompanhado) return;
+  const el = $('#acompanhamento');
+  try {
+    const r = await fetch(`/api/public/orders/${pedidoAcompanhado}`);
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Pedido não encontrado.');
+    if (el) el.innerHTML = `<p><b>Pedido #${d.dailyNumber}</b> · Total: ${d.totalFormatted}</p>` + etapasHTML(d.etapa);
+    if (d.etapa === 'entregue' && timerAcompanhamento) { clearInterval(timerAcompanhamento); timerAcompanhamento = null; }
+  } catch (e) {
+    if (el && !el.innerHTML) el.innerHTML = `<div class="erro">Não encontrei esse pedido. Confira o link.</div>`;
+  }
+}
+
+function iniciarAcompanhamento(id) {
+  pedidoAcompanhado = id;
+  if (timerAcompanhamento) clearInterval(timerAcompanhamento);
+  timerAcompanhamento = setInterval(atualizarAcompanhamento, 10000);
+  atualizarAcompanhamento();
+}
+
+function pararAcompanhamento() {
+  pedidoAcompanhado = null;
+  if (timerAcompanhamento) { clearInterval(timerAcompanhamento); timerAcompanhamento = null; }
+}
 
 const DADOS_KEY = 'senshi-cliente-v1';
 
@@ -44,6 +88,15 @@ async function carregar() {
   renderMenu();
   renderCarrinho();
   carregarDadosCliente();
+  // Link do pedido (?pedido=ID): abre direto o acompanhamento.
+  const pedidoUrl = new URLSearchParams(location.search).get('pedido');
+  if (pedidoUrl) {
+    $('#checkout').classList.add('hidden');
+    $('#sucesso').classList.remove('hidden');
+    $('#numPedido').textContent = 'Acompanhando seu pedido';
+    $('#txtSucesso').textContent = 'A etapa atualiza sozinha a cada 10 segundos.';
+    iniciarAcompanhamento(pedidoUrl);
+  }
 }
 
 function renderStatus() {
@@ -80,25 +133,38 @@ function renderCats() {
   });
 }
 
+/* Preço que o cliente paga: o promocional, quando há promoção ativa. */
+function precoItem(m) { return m.promoPrice != null ? m.promoPrice : m.price; }
+
+function cardItem(m) {
+  const emPromo = m.promoPrice != null;
+  return `
+    <div class="item">
+      <img src="${m.image}" alt="${m.name}" loading="lazy" onerror="this.style.display='none'">
+      <div class="info">
+        <div class="nome">${m.name}${m.featured ? '<span class="badge badge-destaque">★ DESTAQUE</span>' : ''}${m.badge ? `<span class="badge">${m.badge}</span>` : ''}${emPromo ? '<span class="badge badge-promo">PROMOÇÃO</span>' : ''}</div>
+        <div class="desc">${m.description}</div>
+        <div class="unidades">${m.units}</div>
+        <div class="preco">${emPromo ? `<span class="preco-antigo">${BRL(m.price)}</span>${BRL(m.promoPrice)}` : BRL(m.price)}</div>
+      </div>
+      ${STORE.open ? (cart[m.id]
+        ? `<div class="qtd"><button type="button" data-menos="${m.id}">−</button><b>${cart[m.id]}</b><button type="button" data-mais="${m.id}">+</button></div>`
+        : `<button type="button" class="addbtn" data-add="${m.id}">Adicionar</button>`)
+        : `<button type="button" class="addbtn" disabled>Fechado</button>`}
+    </div>`;
+}
+
 function renderMenu() {
   const lista = MENU.filter((m) => categoriaAtiva === 'Todos' || m.category === categoriaAtiva);
-  $('#cardapio').innerHTML = [...new Set(lista.map((m) => m.category))].map((cat) => `
+  const emDestaque = lista.filter((m) => m.featured);
+  const resto = lista.filter((m) => !m.featured);
+  let html = '';
+  if (emDestaque.length) html += `<h2 class="cat">★ Destaques</h2>` + emDestaque.map(cardItem).join('');
+  html += [...new Set(resto.map((m) => m.category))].map((cat) => `
     <h2 class="cat">${cat}</h2>
-    ${lista.filter((m) => m.category === cat).map((m) => `
-      <div class="item">
-        <img src="${m.image}" alt="${m.name}" loading="lazy" onerror="this.style.display='none'">
-        <div class="info">
-          <div class="nome">${m.name}${m.badge ? `<span class="badge">${m.badge}</span>` : ''}</div>
-          <div class="desc">${m.description}</div>
-          <div class="unidades">${m.units}</div>
-          <div class="preco">${BRL(m.price)}</div>
-        </div>
-        ${STORE.open ? (cart[m.id]
-          ? `<div class="qtd"><button type="button" data-menos="${m.id}">−</button><b>${cart[m.id]}</b><button type="button" data-mais="${m.id}">+</button></div>`
-          : `<button type="button" class="addbtn" data-add="${m.id}">Adicionar</button>`)
-          : `<button type="button" class="addbtn" disabled>Fechado</button>`}
-      </div>`).join('')}
+    ${resto.filter((m) => m.category === cat).map(cardItem).join('')}
   `).join('');
+  $('#cardapio').innerHTML = html;
   document.querySelectorAll('[data-add]').forEach((b) => { b.onclick = () => { cart[b.dataset.add] = 1; renderMenu(); renderCarrinho(); }; });
   document.querySelectorAll('[data-mais]').forEach((b) => { b.onclick = () => { cart[b.dataset.mais]++; renderMenu(); renderCarrinho(); }; });
   document.querySelectorAll('[data-menos]').forEach((b) => {
@@ -113,7 +179,7 @@ function renderMenu() {
 function totalCarrinho() {
   return Object.entries(cart).reduce((s, [id, q]) => {
     const m = MENU.find((x) => x.id === id);
-    return s + (m ? m.price * q : 0);
+    return s + (m ? precoItem(m) * q : 0);
   }, 0);
 }
 
@@ -124,7 +190,7 @@ function renderCarrinho() {
   $('#verCarrinho').disabled = n === 0;
   const linhas = Object.entries(cart).map(([id, q]) => {
     const m = MENU.find((x) => x.id === id);
-    return m ? `<div>${q}x ${m.name} — ${BRL(m.price * q)}</div>` : '';
+    return m ? `<div>${q}x ${m.name} — ${BRL(precoItem(m) * q)}</div>` : '';
   }).join('');
   $('#resumoCarrinho').innerHTML = n === 0
     ? '<p>Seu carrinho está vazio.</p>'
@@ -189,11 +255,16 @@ $('#btnFinalizar').onclick = async () => {
     $('#sucesso').classList.remove('hidden');
     $('#numPedido').textContent = `#${data.dailyNumber}`;
     $('#txtSucesso').textContent = `Total: ${data.totalFormatted} · Pagamento: ${payment === 'pix' ? 'Pix' : payment}. Seu pedido já está no ADM do SENSHI.`;
+    const linkPedido = `${location.origin}/?pedido=${data.id}`;
+    $('#linkPedido').href = linkPedido;
+    $('#linkPedido').textContent = linkPedido;
+    $('#linhaLinkPedido').classList.remove('hidden');
+    iniciarAcompanhamento(data.id);
     const texto = encodeURIComponent(
       `🍣 *NOVO PEDIDO — SENSHI*\nPedido nº ${data.dailyNumber}\n\n` +
       Object.entries(cart).map(([id, q]) => {
         const m = MENU.find((x) => x.id === id);
-        return m ? `• ${q}x ${m.name} — ${BRL(m.price * q)}` : '';
+        return m ? `• ${q}x ${m.name} — ${BRL(precoItem(m) * q)}` : '';
       }).join('\n') +
       `\n\n*Total: ${data.totalFormatted}*\n\n*Nome:* ${customer.name}\n*WhatsApp:* ${customer.phone}\n*Endereço:* ${customer.address}\n*Pagamento:* ${payment}`
     );
@@ -209,7 +280,9 @@ $('#btnFinalizar').onclick = async () => {
   }
 };
 
+$('#copiarLinkPedido').onclick = () => copiar($('#linkPedido').href).then(() => { $('#copiarLinkPedido').textContent = 'Copiado!'; });
 $('#novoPedido').onclick = () => {
+  pararAcompanhamento();
   $('#sucesso').classList.add('hidden');
   $('#checkout').classList.remove('hidden');
 };

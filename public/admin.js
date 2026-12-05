@@ -155,12 +155,275 @@ function baixarComanda(p) {
 const STATUS_TXT = { new: 'Novo', accepted: 'Aceito', rejected: 'Recusado', delivered: 'Entregue' };
 const PAG_TXT = { pix: 'Pix', dinheiro: 'Dinheiro', credito: 'Crédito', debito: 'Débito' };
 
+/* ===== Impressora térmica Bluetooth (Web Bluetooth + ESC/POS) =====
+   Mesma lógica do ADM antigo: impressora térmica BLE (GATT). Não funciona
+   no iPhone/Safari — lá só vale a impressão normal ("Imprimir comanda"). */
+const IMP_SERVICES = [
+  '000018f0-0000-1000-8000-00805f9b34fb',
+  '0000ff00-0000-1000-8000-00805f9b34fb',
+  '0000ffe0-0000-1000-8000-00805f9b34fb',
+  '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+  'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+  '0000ae30-0000-1000-8000-00805f9b34fb',
+  '38eb4a80-c570-11e3-9507-0002a5d5c51b',
+];
+let impChar = null;
+let impDevice = null;
+const SEM_BLUETOOTH = 'Este aparelho não tem Bluetooth da web.';
+
+function temBluetoothWeb() { return typeof navigator !== 'undefined' && !!navigator.bluetooth; }
+
+function semAcentos(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+function dinheiroTxt(v) { return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+
+/* Comanda em texto puro, 32 colunas, sem acentos (impressora térmica). */
+function comandaTexto(p) {
+  const W = 32, linha = '--------------------------------';
+  const centro = (t) => { t = semAcentos(t); const pad = Math.max(0, Math.floor((W - t.length) / 2)); return ' '.repeat(pad) + t; };
+  const coluna = (l, r) => {
+    l = semAcentos(l); r = semAcentos(r);
+    const max = W - r.length - 1;
+    if (l.length > max) l = l.slice(0, max);
+    return l + ' '.repeat(W - l.length - r.length) + r;
+  };
+  const d = p.createdAt ? new Date(p.createdAt) : new Date();
+  const out = ['SENSHI - SUSHI DELIVERY', 'Pindorama - Coruripe/AL', linha,
+    'Pedido: #' + p.dailyNumber,
+    'Data: ' + d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+    linha, 'ITENS:'];
+  p.items.forEach((i) => {
+    out.push(coluna(i.qty + 'x ' + i.name, dinheiroTxt(i.qty * i.price)));
+    out.push('   ' + dinheiroTxt(i.price) + ' un.');
+  });
+  out.push(linha, coluna('TOTAL', dinheiroTxt(p.total)), linha,
+    'Cliente: ' + semAcentos(p.customer.name));
+  if (p.customer.phone) out.push('Telefone: ' + p.customer.phone);
+  out.push('Endereco: ' + semAcentos(p.customer.address),
+    'Pagamento: ' + semAcentos(PAG_TXT[p.paymentMethod] || p.paymentMethod) + ' (' + (p.paymentStatus === 'paid' ? 'pago' : 'a receber') + ')');
+  if (p.changeFor) out.push('Troco para: ' + dinheiroTxt(p.changeFor));
+  out.push(linha, centro('Obrigado pelo pedido!'), centro('SENSHI agradece'), '', '', '');
+  return out.join('\n');
+}
+
+/* Atualiza a linha de status do cartão Impressora em Configurações. */
+function mostrarStatusImp(msg, ok) {
+  const el = $('#msgImp');
+  if (el) el.innerHTML = msg ? `<div class="${ok === true ? 'okmsg' : ok === false ? 'erro' : 'aviso'}">${msg}</div>` : '';
+  const st = $('#impStatusTxt');
+  if (st) {
+    const conectado = !!(impDevice && impDevice.gatt && impDevice.gatt.connected);
+    st.textContent = conectado ? 'conectada — ' + (impDevice.name || 'impressora') : 'desconectada';
+  }
+}
+
+async function conectarImpressora() {
+  if (!temBluetoothWeb()) {
+    mostrarStatusImp(SEM_BLUETOOTH + ' A impressão Bluetooth só funciona no Chrome no Android ou no computador. No iPhone, use "Imprimir comanda" em cada pedido (impressão normal do sistema).', false);
+    return;
+  }
+  try {
+    mostrarStatusImp('Conectando à impressora… escolha sua impressora térmica na lista do Bluetooth.');
+    const device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: IMP_SERVICES });
+    const server = await device.gatt.connect();
+    const services = await server.getPrimaryServices();
+    let ch = null;
+    for (const s of services) {
+      const chars = await s.getCharacteristics();
+      for (const c of chars) { if (c.properties.write || c.properties.writeWithoutResponse) { ch = c; break; } }
+      if (ch) break;
+    }
+    if (!ch) throw new Error('Nenhuma característica de escrita encontrada nesta impressora.');
+    impChar = ch;
+    impDevice = device;
+    device.addEventListener('gattserverdisconnected', () => {
+      impChar = null;
+      mostrarStatusImp('Impressora desconectada.', false);
+    });
+    mostrarStatusImp('Impressora conectada: ' + (device.name || 'impressora') + '.', true);
+  } catch (e) {
+    impChar = null;
+    impDevice = null;
+    if (e && e.name === 'NotFoundError') mostrarStatusImp('Conexão cancelada: nenhuma impressora foi selecionada.', false);
+    else mostrarStatusImp('Não foi possível conectar: ' + (e && e.message ? e.message : e) + '. Confira se a impressora está ligada e tente de novo.', false);
+  }
+}
+
+function desconectarImpressora() {
+  try { if (impDevice && impDevice.gatt && impDevice.gatt.connected) impDevice.gatt.disconnect(); } catch { /* já desconectada */ }
+  impChar = null;
+  impDevice = null;
+  mostrarStatusImp('Impressora desconectada.', false);
+}
+
+/* Envia a comanda do pedido para a impressora térmica já conectada. */
+async function imprimirNaTermica(p) {
+  if (!temBluetoothWeb()) {
+    alert(SEM_BLUETOOTH + ' A impressão Bluetooth só funciona no Chrome no Android ou no computador. No iPhone, use "Imprimir comanda" em cada pedido (impressão normal do sistema).');
+    return;
+  }
+  if (!impChar || !impChar.service || !impChar.service.device || !impChar.service.device.gatt.connected) {
+    alert('Nenhuma impressora conectada. Conecte a impressora primeiro em Configurações > Impressora.');
+    return;
+  }
+  try {
+    const enc = new TextEncoder();
+    const ESC = '\x1B';
+    const payload = ESC + '@' + ESC + 'a\x01' + ESC + 'E\x01' + 'SENSHI' + ESC + 'E\x00' + '\n' + ESC + 'a\x00'
+      + semAcentos(comandaTexto(p)) + '\n' + ESC + 'd\x03' + ESC + 'i';
+    const bytes = enc.encode(payload);
+    for (let i = 0; i < bytes.length; i += 100) {
+      const pedaco = bytes.slice(i, i + 100);
+      if (impChar.properties.writeWithoutResponse && impChar.writeValueWithoutResponse) await impChar.writeValueWithoutResponse(pedaco);
+      else await impChar.writeValue(pedaco);
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    alert('Pedido #' + p.dailyNumber + ' enviado para a impressora térmica.');
+  } catch (e) {
+    alert('Não foi possível imprimir: ' + (e && e.message ? e.message : e) + '. Confira se a impressora está ligada e tente de novo.');
+  }
+}
+
+$('#btnConectarImp').onclick = conectarImpressora;
+$('#btnDesconectarImp').onclick = desconectarImpressora;
+
+/* ===== Sons do alerta de pedido novo (WebAudio) =====
+   O som só toca depois do primeiro toque na tela: o navegador não deixa
+   tocar som antes de o usuário interagir com a página. */
+const SONS_ALERTA = {
+  'bip-duplo': { nome: 'Bip duplo', desc: 'Dois bips curtos' },
+  'apito': { nome: 'Apito', desc: 'Apito subindo e descendo' },
+  'sino': { nome: 'Sino', desc: 'Sino com ressonância' },
+  'bip-longo': { nome: 'Bip longo', desc: 'Um bip longo' },
+  'toque-curto': { nome: 'Toque curto', desc: 'Um toque rápido' },
+};
+const SOM_PADRAO = 'bip-duplo';
+const LS_SOM = 'senshi-alerta-som';
+const LS_SOM_ON = 'senshi-alerta-som-on';
+function lerLS(chave, padrao) {
+  try { const v = localStorage.getItem(chave); return v === null ? padrao : v; } catch { return padrao; }
+}
+function gravarLS(chave, valor) {
+  try { localStorage.setItem(chave, valor); } catch { /* sem armazenamento */ }
+}
+let somAlerta = lerLS(LS_SOM, SOM_PADRAO);
+if (!SONS_ALERTA[somAlerta]) somAlerta = SOM_PADRAO;
+let somAlertaOn = lerLS(LS_SOM_ON, '1') !== '0';
+
+let ctxAudio = null;
+function desbloquearAudio() {
+  try {
+    if (!ctxAudio) ctxAudio = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctxAudio.state === 'suspended') ctxAudio.resume();
+  } catch { /* sem áudio neste aparelho */ }
+}
+document.addEventListener('pointerdown', desbloquearAudio);
+
+function beepSom(t0, freq, dur, tipo, volume, freqFim) {
+  const osc = ctxAudio.createOscillator();
+  const ganho = ctxAudio.createGain();
+  osc.type = tipo || 'sine';
+  osc.frequency.setValueAtTime(freq, t0);
+  if (freqFim) osc.frequency.exponentialRampToValueAtTime(freqFim, t0 + dur);
+  ganho.gain.setValueAtTime(0.0001, t0);
+  ganho.gain.exponentialRampToValueAtTime(volume || 0.25, t0 + 0.02);
+  ganho.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(ganho);
+  ganho.connect(ctxAudio.destination);
+  osc.start(t0);
+  osc.stop(t0 + dur + 0.05);
+}
+
+function tocarSomAlerta(id) {
+  try {
+    desbloquearAudio();
+    if (!ctxAudio) return;
+    const t = ctxAudio.currentTime + 0.05;
+    if (id === 'apito') {
+      beepSom(t, 900, 0.5, 'sine', 0.25, 1800);
+      beepSom(t + 0.45, 1800, 0.35, 'sine', 0.22, 900);
+    } else if (id === 'sino') {
+      beepSom(t, 1245, 1.2, 'sine', 0.3);
+      beepSom(t, 1865, 0.9, 'sine', 0.12);
+      beepSom(t, 830, 1.0, 'sine', 0.1);
+    } else if (id === 'bip-longo') {
+      beepSom(t, 880, 0.9, 'sine', 0.25);
+    } else if (id === 'toque-curto') {
+      beepSom(t, 1200, 0.15, 'square', 0.15);
+    } else { // bip-duplo (padrão)
+      beepSom(t, 880, 0.25, 'sine', 0.25);
+      beepSom(t + 0.35, 880, 0.25, 'sine', 0.25);
+    }
+  } catch { /* sem som */ }
+}
+
+/* Toca o som escolhido + vibra quando chega um pedido novo. */
+function tocarAlerta() {
+  if (somAlertaOn) tocarSomAlerta(somAlerta);
+  if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+}
+
+function renderSonsAlerta() {
+  const el = $('#listaSons');
+  if (!el) return;
+  el.innerHTML = Object.entries(SONS_ALERTA).map(([id, s]) => `
+    <div class="som-linha ${somAlerta === id ? 'ativo' : ''}">
+      <button type="button" class="som-opcao" data-som="${id}">
+        <span class="som-bola"></span>
+        <span><b>${s.nome}</b><small>${s.desc}</small></span>
+      </button>
+      <button type="button" class="btn-testar-som" data-testar-som="${id}">Testar</button>
+    </div>`).join('');
+  el.querySelectorAll('[data-som]').forEach((b) => { b.onclick = () => escolherSom(b.dataset.som); });
+  el.querySelectorAll('[data-testar-som]').forEach((b) => { b.onclick = () => tocarSomAlerta(b.dataset.testarSom); });
+  const tg = $('#btnSomOnOff');
+  if (tg) {
+    tg.textContent = somAlertaOn ? 'Som ligado' : 'Som desligado';
+    tg.classList.toggle('on', somAlertaOn);
+  }
+  const txt = $('#somAlertaTxt');
+  if (txt) txt.textContent = SONS_ALERTA[somAlerta].nome;
+}
+
+async function salvarSomNoServidor() {
+  try {
+    const s = await api('/api/admin/settings');
+    await api('/api/admin/settings', {
+      method: 'PUT',
+      body: JSON.stringify({
+        whatsapp: s.whatsapp, pixKey: s.pix_key, siteUrl: s.site_url || '',
+        storeOpen: s.store_open, hours: s.hours,
+        alertSound: somAlerta, alertSoundOn: somAlertaOn,
+      }),
+    });
+  } catch { /* fica só no aparelho (localStorage) */ }
+}
+
+async function escolherSom(id) {
+  if (!SONS_ALERTA[id]) return;
+  somAlerta = id;
+  gravarLS(LS_SOM, id);
+  renderSonsAlerta();
+  tocarSomAlerta(id);
+  salvarSomNoServidor();
+}
+
+$('#btnSomOnOff').onclick = async () => {
+  somAlertaOn = !somAlertaOn;
+  gravarLS(LS_SOM_ON, somAlertaOn ? '1' : '0');
+  renderSonsAlerta();
+  if (somAlertaOn) tocarSomAlerta(somAlerta);
+  salvarSomNoServidor();
+};
+renderSonsAlerta();
+
 function pedidoHTML(p) {
   const hora = p.createdAt ? new Date(p.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
   const badge = p.status === 'new' ? '<span class="pill-status novo">NOVO</span>'
     : p.status === 'accepted' ? '<span class="pill-status aceito">ACEITO</span>'
     : p.status === 'delivered' ? '<span class="pill-status aceito">ENTREGUE</span>'
     : '<span class="pill-status recusado">RECUSADO</span>';
+  const etapaTxt = { recebido: 'Recebido', preparacao: 'Em preparação', saiu: 'Saiu para entrega', entregue: 'Entregue' };
+  const etapaAtual = etapaTxt[p.etapa] || 'Recebido';
   const fone = (p.customer.phone || '').replace(/\D/g, '');
   const msgWhats = encodeURIComponent(`Olá, ${p.customer.name}! Aqui é o SENSHI — seu pedido #${p.dailyNumber} (${BRL(p.total)}) foi aceito. Obrigado!`);
   const linkWhats = `https://wa.me/55${fone}?text=${msgWhats}`;
@@ -175,6 +438,12 @@ function pedidoHTML(p) {
       <span class="pill-pag">${p.paymentStatus === 'paid' ? 'PAGO' : 'PENDENTE'}</span>
       <b class="pedido-total">${BRL(p.total)}</b>
     </div>
+    <div class="pedido-etapa">Etapa: <b>${etapaAtual}</b></div>
+    ${p.status === 'accepted' ? `<div class="pedido-acoes-etapa">
+      <button class="btn-etapa ${p.etapa === 'preparacao' ? 'atual' : ''}" data-etapa="preparacao" data-pedido="${p.id}">Em preparação</button>
+      <button class="btn-etapa ${p.etapa === 'saiu' ? 'atual' : ''}" data-etapa="saiu" data-pedido="${p.id}">Saiu para entrega</button>
+      <button class="btn-etapa ${p.etapa === 'entregue' ? 'atual' : ''}" data-etapa="entregue" data-pedido="${p.id}">Entregue</button>
+    </div>` : ''}
     <div class="pedido-acoes">
       ${p.status === 'new' ? `<button class="btn-recusar" data-recusar="${p.id}">✕ Recusar pedido</button><button class="btn-aceitar" data-aceitar="${p.id}">✓ Aceitar pedido</button>` : ''}
       ${p.status === 'accepted' ? `<button class="btn-entregue" data-entregar="${p.id}">Marcar entregue</button><a class="btn-whats" href="${linkWhats}" target="_blank" rel="noopener">Enviar pro WhatsApp</a>` : ''}
@@ -183,6 +452,7 @@ function pedidoHTML(p) {
     <div class="pedido-acoes-sec">
       <button class="btn-sec" data-pago="${p.id}">${p.paymentStatus === 'paid' ? 'Voltar para a receber' : 'Marcar como pago'}</button>
       <button class="btn-sec" data-imprimir="${p.id}">Imprimir comanda</button>
+      <button class="btn-sec btn-sec-termica" data-termica="${p.id}">Imprimir na térmica</button>
       <button class="btn-sec" data-baixar="${p.id}">Baixar comanda .txt</button>
     </div>
   </div>`;
@@ -192,6 +462,9 @@ function ligarBotoesPedido(container) {
   container.querySelectorAll('[data-aceitar]').forEach((b) => { b.onclick = () => mudarPedido(b.dataset.aceitar, { status: 'accepted' }); });
   container.querySelectorAll('[data-recusar]').forEach((b) => { b.onclick = () => { if (confirm('Recusar este pedido?')) mudarPedido(b.dataset.recusar, { status: 'rejected' }); }; });
   container.querySelectorAll('[data-entregar]').forEach((b) => { b.onclick = () => mudarPedido(b.dataset.entregar, { status: 'delivered' }); });
+  container.querySelectorAll('[data-etapa]').forEach((b) => {
+    b.onclick = () => mudarPedido(b.dataset.pedido, { etapa: b.dataset.etapa });
+  });
   container.querySelectorAll('[data-pago]').forEach((b) => {
     b.onclick = async () => {
       const el = b.closest('.pedido');
@@ -203,6 +476,12 @@ function ligarBotoesPedido(container) {
     b.onclick = () => {
       const p = window._pedidos.find((x) => String(x.id) === b.dataset.imprimir);
       if (p) imprimirComanda(p);
+    };
+  });
+  container.querySelectorAll('[data-termica]').forEach((b) => {
+    b.onclick = () => {
+      const p = window._pedidos.find((x) => String(x.id) === b.dataset.termica);
+      if (p) imprimirNaTermica(p);
     };
   });
   container.querySelectorAll('[data-baixar]').forEach((b) => {
@@ -247,8 +526,7 @@ async function carregarPedidos() {
       $('#alertaTxt').textContent = `Pedido #${p.dailyNumber} — ${p.customer.name} · ${BRL(p.total)}.`;
       $('#alertaDetalhes').innerHTML = `${p.items.map((i) => `${i.qty}x ${i.name} — ${BRL(i.price * i.qty)}`).join('<br>')}<br>${p.customer.address} · ${PAG_TXT[p.paymentMethod] || p.paymentMethod}`;
       $('#alertaNovo').classList.remove('hidden');
-      try { new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=').play().catch(() => {}); } catch { /* sem som */ }
-      if (navigator.vibrate) navigator.vibrate(200);
+      tocarAlerta();
     }
     ultimoPedidoId = Math.max(ultimoPedidoId, maxId);
   } catch (e) {
@@ -271,6 +549,7 @@ async function carregarCardapio() {
         </div>
         <div class="acoes">
           <button class="btn pequeno" data-salvar-item="${m.id}">Salvar</button>
+          <button class="btn pequeno" data-destacar="${m.id}">${m.featured ? 'Tirar destaque' : 'Destacar'}</button>
           <button class="btn pequeno" data-esgotado="${m.id}">${m.available ? 'Esgotar' : 'Voltar'}</button>
           <button class="btn pequeno vermelho" data-excluir="${m.id}">Excluir</button>
         </div>
@@ -280,6 +559,13 @@ async function carregarCardapio() {
         const preco = document.querySelector(`[data-preco="${b.dataset.salvarItem}"]`).value;
         const desc = document.querySelector(`[data-desc="${b.dataset.salvarItem}"]`).value;
         await api(`/api/admin/menu/${b.dataset.salvarItem}`, { method: 'PUT', body: JSON.stringify({ price: Number(preco), description: desc }) });
+        carregarCardapio();
+      };
+    });
+    document.querySelectorAll('[data-destacar]').forEach((b) => {
+      b.onclick = async () => {
+        const m = (await api('/api/admin/menu')).find((x) => String(x.id) === b.dataset.destacar);
+        await api(`/api/admin/menu/${b.dataset.destacar}`, { method: 'PUT', body: JSON.stringify({ featured: !m.featured }) });
         carregarCardapio();
       };
     });
@@ -314,6 +600,132 @@ $('#btnAddItem').onclick = async () => {
     carregarCardapio();
   } catch (e) { alert(e.message); }
 };
+
+/* ===== Promoções (seção dentro do Cardápio) ===== */
+let promosCache = [];
+let menuCache = [];
+let editandoPromoId = null;
+
+function resumoPromo(p) {
+  if (p.promoPrice != null) return BRL(p.promoPrice);
+  if (p.discountPct != null) return p.discountPct + '% off';
+  return '';
+}
+function periodoPromo(p) {
+  const fmt = (d) => d.split('-').reverse().join('/');
+  if (p.startsOn && p.endsOn) return `${fmt(p.startsOn)} a ${fmt(p.endsOn)}`;
+  if (p.startsOn) return `a partir de ${fmt(p.startsOn)}`;
+  if (p.endsOn) return `até ${fmt(p.endsOn)}`;
+  return 'sem data de fim';
+}
+function renderListaPromocoes() {
+  const el = $('#listaPromocoes');
+  if (!el) return;
+  el.innerHTML = promosCache.length ? promosCache.map((p) => {
+    const item = menuCache.find((m) => String(m.id) === String(p.menuItemId));
+    return `<div class="promo-item ${p.active ? '' : 'inativa'}">
+      <div class="promo-info">
+        <b>${p.name}</b> ${p.active ? '<span class="pill-status aceito">ATIVA</span>' : '<span class="pill-status recusado">PAUSADA</span>'}
+        <div class="promo-detalhe">${item ? item.name : p.menuItemId} · ${resumoPromo(p)} · ${periodoPromo(p)}</div>
+      </div>
+      <div class="promo-botoes">
+        <button class="btn pequeno" data-editar-promo="${p.id}">Editar</button>
+        <button class="btn pequeno" data-ativar-promo="${p.id}">${p.active ? 'Pausar' : 'Ativar'}</button>
+        <button class="btn pequeno vermelho" data-excluir-promo="${p.id}">Excluir</button>
+      </div>
+    </div>`;
+  }).join('') : '<p>Nenhuma promoção criada ainda.</p>';
+  el.querySelectorAll('[data-editar-promo]').forEach((b) => { b.onclick = () => editarPromo(Number(b.dataset.editarPromo)); });
+  el.querySelectorAll('[data-ativar-promo]').forEach((b) => {
+    b.onclick = async () => {
+      const p = promosCache.find((x) => x.id === Number(b.dataset.ativarPromo));
+      if (!p) return;
+      await api(`/api/admin/promotions/${p.id}`, { method: 'PUT', body: JSON.stringify({ ...p, active: !p.active }) });
+      carregarPromocoes();
+    };
+  });
+  el.querySelectorAll('[data-excluir-promo]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('Excluir esta promoção?')) return;
+      await api(`/api/admin/promotions/${b.dataset.excluirPromo}`, { method: 'DELETE' });
+      carregarPromocoes();
+    };
+  });
+}
+
+async function carregarPromocoes() {
+  try {
+    const [promos, itens] = await Promise.all([api('/api/admin/promotions'), api('/api/admin/menu')]);
+    promosCache = promos;
+    menuCache = itens;
+    const sel = $('#prItem');
+    if (sel) sel.innerHTML = itens.map((m) => `<option value="${m.id}">${m.name} — ${BRL(m.price)}</option>`).join('');
+    renderListaPromocoes();
+  } catch (e) {
+    const el = $('#listaPromocoes');
+    if (el) el.innerHTML = `<div class="erro">${e.message}</div>`;
+  }
+}
+
+function limparFormPromo() {
+  editandoPromoId = null;
+  ['prNome', 'prValor', 'prInicio', 'prFim'].forEach((id) => { const el = document.getElementById(id); if (el) el.value = ''; });
+  const ativa = $('#prAtiva');
+  if (ativa) ativa.checked = true;
+  const btn = $('#btnSalvarPromo');
+  if (btn) btn.textContent = 'Adicionar promoção';
+  $('#btnCancelarPromo').classList.add('hidden');
+}
+
+function atualizarRotuloPromo() {
+  const tipo = $('#prTipo').value;
+  $('#prValorLabel').textContent = tipo === 'preco' ? 'Preço promocional (R$)' : 'Desconto (%)';
+  $('#prValor').placeholder = tipo === 'preco' ? 'Ex.: 49,90' : 'Ex.: 20';
+}
+
+function editarPromo(id) {
+  const p = promosCache.find((x) => x.id === id);
+  if (!p) return;
+  editandoPromoId = id;
+  $('#prNome').value = p.name;
+  $('#prItem').value = p.menuItemId;
+  if (p.promoPrice != null) { $('#prTipo').value = 'preco'; $('#prValor').value = p.promoPrice; }
+  else { $('#prTipo').value = 'desconto'; $('#prValor').value = p.discountPct; }
+  $('#prInicio').value = p.startsOn || '';
+  $('#prFim').value = p.endsOn || '';
+  $('#prAtiva').checked = !!p.active;
+  atualizarRotuloPromo();
+  $('#btnSalvarPromo').textContent = 'Salvar alterações';
+  $('#btnCancelarPromo').classList.remove('hidden');
+  document.getElementById('secaoPromocoes').scrollIntoView({ behavior: 'smooth' });
+}
+
+async function salvarPromo() {
+  const nome = $('#prNome').value.trim();
+  const tipo = $('#prTipo').value;
+  const valor = Number($('#prValor').value);
+  if (!nome) { alert('Dê um nome para a promoção.'); return; }
+  if (!(valor > 0)) { alert('Informe o preço promocional ou o desconto.'); return; }
+  if (tipo === 'desconto' && valor > 100) { alert('O desconto não pode passar de 100%.'); return; }
+  const body = {
+    name: nome, menuItemId: $('#prItem').value,
+    promoPrice: tipo === 'preco' ? valor : null,
+    discountPct: tipo === 'desconto' ? valor : null,
+    startsOn: $('#prInicio').value || null,
+    endsOn: $('#prFim').value || null,
+    active: $('#prAtiva').checked,
+  };
+  try {
+    if (editandoPromoId) await api(`/api/admin/promotions/${editandoPromoId}`, { method: 'PUT', body: JSON.stringify(body) });
+    else await api('/api/admin/promotions', { method: 'POST', body: JSON.stringify(body) });
+    limparFormPromo();
+    carregarPromocoes();
+  } catch (e) { alert(e.message); }
+}
+
+$('#btnSalvarPromo').onclick = salvarPromo;
+$('#btnCancelarPromo').onclick = limparFormPromo;
+$('#prTipo').onchange = atualizarRotuloPromo;
 
 async function carregarCaixa() {
   try {
@@ -410,6 +822,10 @@ async function carregarConfig() {
     $('#cfgSite').value = s.site_url || '';
     $('#cfgWhatsTxt').textContent = fmtFone(s.whatsapp);
     $('#cfgPixTxt').textContent = s.pix_key || '—';
+    if (s.alert_sound && SONS_ALERTA[s.alert_sound]) { somAlerta = s.alert_sound; gravarLS(LS_SOM, somAlerta); }
+    if (typeof s.alert_sound_on === 'boolean') { somAlertaOn = s.alert_sound_on; gravarLS(LS_SOM_ON, somAlertaOn ? '1' : '0'); }
+    renderSonsAlerta();
+    mostrarStatusImp('');
     $('#cfgHoras').innerHTML = DIAS.map((d, i) => {
       const h = s.hours[i] || { open: '11:00', close: '22:00', closed: false };
       return `<div class="horas"><b>${d}</b>
@@ -514,6 +930,7 @@ function carregarTudo() {
   carregarStatus();
   carregarPedidos();
   carregarCardapio();
+  carregarPromocoes();
   carregarCaixa();
 }
 

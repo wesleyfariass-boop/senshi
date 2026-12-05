@@ -79,6 +79,26 @@
 
     <section id="aba-cardapio" class="hidden">
       <p style="font-size:13px;color:#6f6a5e">Preço e descrição mudam na hora no site do cliente.</p>
+
+      <div class="cfg-card" id="secaoPromocoes">
+        <h3>Promoções</h3>
+        <p class="cfg-explica">A promoção ativa aparece no site do cliente com o preço antigo riscado, o preço promocional e o selo PROMOÇÃO. O desconto vale também no total do pedido.</p>
+        <label>Nome da promoção</label><input id="prNome" placeholder="Ex.: Combo 01 em oferta">
+        <label>Item ou combo</label><select id="prItem"></select>
+        <label>Tipo da promoção</label>
+        <select id="prTipo">
+          <option value="preco">Preço promocional (R$)</option>
+          <option value="desconto">Desconto (%)</option>
+        </select>
+        <label id="prValorLabel">Preço promocional (R$)</label><input id="prValor" type="number" min="0" step="0.01" placeholder="Ex.: 49,90">
+        <label>Data de início</label><input id="prInicio" type="date">
+        <label>Data de fim</label><input id="prFim" type="date">
+        <label class="check-linha"><input type="checkbox" id="prAtiva" checked> Promoção ativa</label>
+        <button id="btnSalvarPromo" class="btn verde" type="button">Adicionar promoção</button>
+        <button id="btnCancelarPromo" class="btn hidden" type="button">Cancelar edição</button>
+        <div id="listaPromocoes" style="margin-top:12px"><p>Carregando promoções…</p></div>
+      </div>
+
       <div id="listaCardapio"></div>
       <h3>Adicionar item</h3>
       <label>ID (sem espaço, ex.: combo05)</label><input id="niId">
@@ -169,6 +189,16 @@
       </div>
 
       <div class="cfg-card">
+        <h3>Alertas de som</h3>
+        <div class="cfg-linha">
+          <span class="cfg-rotulo">Som do alerta de pedido novo: <b id="somAlertaTxt">Bip duplo</b></span>
+          <button id="btnSomOnOff" class="btn-som-toggle on" type="button">Som ligado</button>
+        </div>
+        <p class="cfg-explica">O som toca quando chega um pedido novo. Ele só toca depois do primeiro toque na tela — o navegador não deixa tocar som antes disso. Toque em "Testar" para ouvir antes de escolher.</p>
+        <div id="listaSons"></div>
+      </div>
+
+      <div class="cfg-card">
         <h3>Senha do painel</h3>
         <label>Senha atual</label><input id="senhaAtual" type="password">
         <label>Nova senha</label><input id="senhaNova" type="password">
@@ -177,6 +207,12 @@
 
       <div class="cfg-card">
         <h3>Impressora</h3>
+        <p class="cfg-linha"><span class="cfg-rotulo">Status: <b id="impStatusTxt">desconectada</b></span></p>
+        <div class="cfg-impressora-acoes">
+          <button id="btnConectarImp" class="btn verde" type="button">Conectar impressora</button>
+          <button id="btnDesconectarImp" class="btn" type="button">Desconectar</button>
+        </div>
+        <div id="msgImp"></div>
         <p style="font-size:13px">No iPhone o Bluetooth da web não funciona — use <b>"Imprimir comanda"</b> em cada pedido (impressão normal do sistema). No Android ou no computador, o Chrome conecta a impressora térmica Bluetooth.</p>
       </div>
 

@@ -22,6 +22,9 @@ h2.cat { margin: 18px 0 8px; font-size: 20px; }
 .item .unidades { font-size: 12px; color: #9a7b5f; }
 .item .preco { font-weight: 800; font-size: 17px; margin-top: 4px; }
 .badge { display: inline-block; background: #ff7043; color: #fff; font-size: 11px; border-radius: 10px; padding: 2px 8px; margin-left: 6px; vertical-align: middle; }
+.badge-promo { background: #d92323; }
+.badge-destaque { background: #2fbf71; }
+.preco-antigo { text-decoration: line-through; color: #9a7b5f; font-size: 14px; font-weight: 600; margin-right: 6px; }
 .addbtn { background: #e53935; color: #fff; border: none; border-radius: 10px; padding: 10px 14px; font-weight: 700; align-self: center; }
 .addbtn:disabled { background: #ccc; }
 .qtd { display: flex; align-items: center; gap: 8px; align-self: center; }
@@ -44,6 +47,14 @@ input, select, textarea { width: 100%; padding: 11px; border: 1px solid #d8c8b8;
 .erro { background: #ffebee; border: 1px solid #ef9a9a; border-radius: 10px; padding: 10px 12px; color: #b71c1c; margin: 10px 0; }
 .okmsg { background: #e8f5e9; border: 1px solid #a5d6a7; border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
 .pedido-num { font-size: 44px; font-weight: 900; text-align: center; }
+/* Acompanhamento do pedido (tela de confirmação do cliente) */
+.etapas { display: flex; gap: 4px; margin: 16px 0 8px; }
+.etapa { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; font-size: 12px; font-weight: 700; color: #9a7b5f; }
+.etapa-bola { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #eee0d0; color: #9a7b5f; font-size: 13px; font-weight: 800; }
+.etapa.atual { color: #1c1a17; }
+.etapa.atual .etapa-bola { background: #e53935; color: #fff; }
+.etapa.feita { color: #2e7d32; }
+.etapa.feita .etapa-bola { background: #2e7d32; color: #fff; }
 .hidden { display: none !important; }
 footer.rodape { text-align: center; font-size: 12px; color: #9a7b5f; padding: 20px; }
 /* ADM */
@@ -179,3 +190,38 @@ body.adm #aba-config .horas b { font-size: 13px; }
 body.adm #aba-config .horas input[type="time"] { width: 100%; min-width: 0; }
 body.adm #aba-config .horas label { display: flex; align-items: center; gap: 4px; margin: 0; font-size: 12px; white-space: nowrap; }
 body.adm #aba-config .horas label input { width: auto; }
+/* Impressora (Configurações) */
+body.adm #aba-config .cfg-impressora-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+body.adm #aba-config .cfg-impressora-acoes .btn { flex: 1; margin: 0; white-space: nowrap; }
+body.adm #aba-config #msgImp { margin-top: 10px; }
+body.adm #aba-config #msgImp .okmsg, body.adm #aba-config #msgImp .erro, body.adm #aba-config #msgImp .aviso { margin: 0; }
+/* Botão "Imprimir na térmica" no cartão do pedido */
+body.adm .pedido-acoes-sec .btn-sec-termica { background: #1c1a17; color: #fff; border-color: #1c1a17; }
+/* Alertas de som (Configurações) */
+body.adm #aba-config .btn-som-toggle { flex-shrink: 0; border: none; border-radius: 999px; padding: 9px 14px; font-weight: 800; font-size: 13px; background: #8a8578; color: #fff; margin: 0; cursor: pointer; white-space: nowrap; }
+body.adm #aba-config .btn-som-toggle.on { background: #2fbf71; }
+body.adm #aba-config .som-linha { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 10px 12px; border: 1px solid #e3ddd0; border-radius: 12px; background: #fffdf8; }
+body.adm #aba-config .som-linha.ativo { border-color: #d92323; border-width: 2px; }
+body.adm #aba-config .som-opcao { flex: 1; display: flex; align-items: center; gap: 10px; background: none; border: none; padding: 0; margin: 0; text-align: left; cursor: pointer; font-family: inherit; color: #1c1a17; }
+body.adm #aba-config .som-opcao .som-bola { flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%; border: 2px solid #8a8578; background: #fffdf8; }
+body.adm #aba-config .som-linha.ativo .som-bola { border-color: #d92323; background: #d92323; box-shadow: inset 0 0 0 3px #fffdf8; }
+body.adm #aba-config .som-opcao b { display: block; font-size: 15px; font-weight: 800; }
+body.adm #aba-config .som-opcao small { display: block; font-size: 12px; color: #6f6a5e; }
+body.adm #aba-config .btn-testar-som { flex-shrink: 0; background: #efe9dd; border: 1px solid #e3ddd0; color: #1c1a17; border-radius: 999px; padding: 8px 14px; font-weight: 800; font-size: 13px; margin: 0; cursor: pointer; }
+/* Promoções (seção dentro do Cardápio) */
+body.adm #secaoPromocoes { background: #fffdf8; border: 1px solid #e3ddd0; border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+body.adm #secaoPromocoes h3 { margin: 0 0 10px; font-size: 17px; font-weight: 800; color: #1c1a17; }
+body.adm #secaoPromocoes .cfg-explica { font-size: 12px; color: #6f6a5e; margin: 8px 0 0; }
+body.adm .check-linha { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; font-size: 14px; font-weight: 700; }
+body.adm .check-linha input { width: auto; }
+body.adm .promo-item { border: 1px solid #e3ddd0; border-radius: 12px; padding: 12px; margin-top: 8px; background: #fffdf8; }
+body.adm .promo-item.inativa { opacity: .65; }
+body.adm .promo-info b { font-size: 15px; }
+body.adm .promo-detalhe { font-size: 13px; color: #6f6a5e; margin-top: 4px; }
+body.adm .promo-botoes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+/* Etapa do pedido (cartão do pedido no ADM) */
+body.adm .pedido-etapa { font-size: 13px; color: #6f6a5e; margin-top: 10px; }
+body.adm .pedido-etapa b { color: #1c1a17; }
+body.adm .pedido-acoes-etapa { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+body.adm .btn-etapa { flex: 1; background: #fffdf8; border: 2px solid #e3ddd0; color: #1c1a17; border-radius: 10px; padding: 9px 6px; font-weight: 800; font-size: 12px; cursor: pointer; white-space: nowrap; }
+body.adm .btn-etapa.atual { background: #2fbf71; border-color: #2fbf71; color: #fff; }
