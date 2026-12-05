@@ -51,6 +51,21 @@ const BRL = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', c
 function sha256(s) {
   return crypto.createHash('sha256').update(String(s)).digest('hex');
 }
+
+/* Senha do entregador: scrypt com salt (sem dependência nova). */
+function hashSenha(senha) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(senha), salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+function confereSenha(senha, guardada) {
+  const partes = String(guardada || '').split(':');
+  if (partes.length !== 2) return false;
+  try {
+    const h = crypto.scryptSync(String(senha), partes[0], 64).toString('hex');
+    return safeEqual(h, partes[1]);
+  } catch { return false; }
+}
 function safeEqual(a, b) {
   const ba = Buffer.from(String(a));
   const bb = Buffer.from(String(b));
@@ -119,6 +134,29 @@ function computeOpen(settings, now = nowInTZ()) {
   return { open: true, mode, reason: 'Aberto agora', today };
 }
 
+/* Caixa de hoje: um registro por dia; aberto enquanto closed_at for nulo. */
+async function caixaDeHoje() {
+  const date = nowInTZ().date;
+  const { rows } = await pool.query(
+    'SELECT * FROM cash_registers WHERE closing_date = $1 ORDER BY id DESC LIMIT 1', [date]
+  );
+  const r = rows[0] || null;
+  return { date, register: r, open: !!(r && !r.closed_at) };
+}
+
+/* Status da loja para o cliente: horário/modo E caixa aberto.
+   Com o caixa fechado, o site mostra "loja fechada" e não deixa pedir,
+   mesmo dentro do horário. */
+async function statusLoja(settings, now = nowInTZ()) {
+  const st = computeOpen(settings, now);
+  if (!st.open) return { ...st, cashOpen: false };
+  const caixa = await caixaDeHoje();
+  if (!caixa.open) {
+    return { ...st, open: false, reason: 'Caixa fechado — abra o caixa no ADM para receber pedidos', cashOpen: false };
+  }
+  return { ...st, cashOpen: true };
+}
+
 async function getSettings() {
   const { rows } = await pool.query('SELECT * FROM settings WHERE id = 1');
   if (!rows.length) throw new Error('settings not seeded');
@@ -169,6 +207,30 @@ function pixPayload(chave, valor, txid) {
 
 /* Sons de alerta válidos (mesma lista do ADM). */
 const SONS_ALERTA_VALIDOS = ['bip-duplo', 'apito', 'sino', 'bip-longo', 'toque-curto'];
+
+/* Entregador cadastrado, no formato da API (nunca devolve a senha). */
+function courierPublic(c) {
+  if (!c) return null;
+  return {
+    id: c.id, name: c.name, phone: c.phone, pixKey: c.pix_key || '',
+    photo: c.photo || null, active: !!c.active, createdAt: c.created_at,
+  };
+}
+
+/* Entregador que aceitou o pedido, a partir de uma linha de pedido com
+   LEFT JOIN couriers (colunas c_id, c_name, c_phone, c_photo). O cliente
+   vê só nome e foto; o ADM e o entregador veem também o telefone. */
+function courierFromRow(r, publico) {
+  if (!r || r.c_id == null) return null;
+  const c = { id: r.c_id, name: r.c_name, photo: r.c_photo || null };
+  if (!publico) c.phone = r.c_phone || null;
+  return c;
+}
+
+/* Pedido com o entregador que o aceitou (usado nas listas do ADM e do app). */
+const PEDIDO_COM_ENTREGADOR = `SELECT o.*, c.id AS c_id, c.name AS c_name,
+  c.phone AS c_phone, c.photo AS c_photo FROM orders o
+  LEFT JOIN couriers c ON c.id = o.courier_id`;
 
 /* Código de acesso do app do entregador (trocável no ADM, em Configurações). */
 const DELIVERY_CODE_DEFAULT = 'entrega123';
@@ -308,6 +370,29 @@ async function initDb() {
       orders JSONB NOT NULL DEFAULT '[]'::jsonb,
       saved_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    CREATE TABLE IF NOT EXISTS couriers (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      phone TEXT NOT NULL UNIQUE,
+      photo TEXT,
+      pix_key TEXT NOT NULL DEFAULT '',
+      password_hash TEXT NOT NULL,
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS cash_registers (
+      id SERIAL PRIMARY KEY,
+      closing_date DATE NOT NULL,
+      opened_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      closed_at TIMESTAMPTZ,
+      initial_amount NUMERIC(10,2) NOT NULL DEFAULT 0,
+      total_sales NUMERIC(10,2) NOT NULL DEFAULT 0,
+      by_payment JSONB NOT NULL DEFAULT '{}'::jsonb,
+      cash_sales NUMERIC(10,2) NOT NULL DEFAULT 0,
+      total_in_cash NUMERIC(10,2) NOT NULL DEFAULT 0,
+      order_count INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_cash_registers_date ON cash_registers (closing_date);
   `);
 
   // Colunas novas em bancos já existentes (a tabela settings/menu_items já existe na Railway).
@@ -324,6 +409,7 @@ async function initDb() {
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_loc_at TIMESTAMPTZ;
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_accepted_at TIMESTAMPTZ;
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_arrived BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_id INTEGER;
     ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS featured BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS etapa TEXT NOT NULL DEFAULT 'recebido';
   `);
@@ -366,7 +452,7 @@ app.get('/api/health', asyncHandler(async (req, res) => {
 app.get('/api/public/store', asyncHandler(async (req, res) => {
   const settings = await getSettings();
   const now = nowInTZ();
-  const st = computeOpen(settings, now);
+  const st = await statusLoja(settings, now);
   res.json({
     whatsapp: settings.whatsapp,
     pixKey: settings.pix_key,
@@ -376,6 +462,7 @@ app.get('/api/public/store', asyncHandler(async (req, res) => {
     now,
     open: st.open,
     openReason: st.reason,
+    cashOpen: st.cashOpen,
     today: st.today,
   });
 }));
@@ -399,7 +486,7 @@ app.get('/api/public/menu', asyncHandler(async (req, res) => {
 app.post('/api/public/orders', asyncHandler(async (req, res) => {
   const settings = await getSettings();
   const now = nowInTZ();
-  const st = computeOpen(settings, now);
+  const st = await statusLoja(settings, now);
   if (!st.open) {
     return res.status(403).json({ error: `A loja está fechada agora. ${st.reason}.` });
   }
@@ -481,11 +568,26 @@ app.post('/api/public/orders', asyncHandler(async (req, res) => {
 /* App do entregador (/entregas) — acesso só com o código do entregador */
 /* ------------------------------------------------------------------ */
 
-function requireDelivery(req, res, next) {
+async function requireDelivery(req, res, next) {
   const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   const payload = verifyToken(token);
   if (!payload || payload.role !== 'delivery') {
     return res.status(401).json({ error: 'Código do entregador inválido. Entre de novo.' });
+  }
+  req.courierId = payload.courierId || null;
+  req.courier = null;
+  if (req.courierId) {
+    try {
+      const { rows } = await pool.query(
+        'SELECT id, name, phone, photo, pix_key, active FROM couriers WHERE id = $1', [req.courierId]
+      );
+      if (!rows.length || !rows[0].active) {
+        return res.status(401).json({ error: 'Cadastro desativado. Fale com o SENSHI.' });
+      }
+      req.courier = rows[0];
+    } catch {
+      return res.status(401).json({ error: 'Não autorizado. Entre de novo.' });
+    }
   }
   next();
 }
@@ -505,26 +607,105 @@ function deliveryOrderOut(r) {
     courierPixKey: r.courier_pix_key || null,
     courierLocation: (r.courier_lat != null && r.courier_lng != null)
       ? { lat: Number(r.courier_lat), lng: Number(r.courier_lng), at: r.courier_loc_at } : null,
+    courier: courierFromRow(r, false),
   };
 }
 
+/* Cadastro do entregador: nome completo, WhatsApp, foto, chave Pix e senha. */
+app.post('/api/delivery/register', asyncHandler(async (req, res) => {
+  const { name, phone, photo, pixKey, password } = req.body || {};
+  const nome = typeof name === 'string' ? name.trim() : '';
+  if (nome.length < 2) return res.status(400).json({ error: 'Informe seu nome completo.' });
+  const fone = String(phone || '').replace(/\D/g, '');
+  if (fone.length < 10 || fone.length > 13) return res.status(400).json({ error: 'Informe um WhatsApp válido com DDD.' });
+  if (!password || String(password).length < 4) return res.status(400).json({ error: 'Crie uma senha com pelo menos 4 caracteres.' });
+  let foto = null;
+  if (typeof photo === 'string' && photo) {
+    if (!photo.startsWith('data:image/')) return res.status(400).json({ error: 'A foto precisa ser uma imagem.' });
+    if (photo.length > 400000) return res.status(400).json({ error: 'A foto está muito grande. Tire outra foto.' });
+    foto = photo;
+  }
+  const chave = typeof pixKey === 'string' ? pixKey.trim().slice(0, 77) : '';
+  const existente = await pool.query('SELECT id FROM couriers WHERE phone = $1', [fone]);
+  if (existente.rows.length) {
+    return res.status(409).json({ error: 'Esse WhatsApp já está cadastrado. Entre com sua senha.' });
+  }
+  const { rows } = await pool.query(
+    `INSERT INTO couriers (name, phone, photo, pix_key, password_hash)
+     VALUES ($1,$2,$3,$4,$5)
+     RETURNING id, name, phone, photo, pix_key, active, created_at`,
+    [nome, fone, foto, chave, hashSenha(password)]
+  );
+  const c = rows[0];
+  const token = signToken({ role: 'delivery', courierId: c.id, exp: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+  res.status(201).json({ token, courier: courierPublic(c) });
+}));
+
 app.post('/api/delivery/login', asyncHandler(async (req, res) => {
-  const { code } = req.body || {};
+  const { code, phone, password } = req.body || {};
+  // Login do entregador cadastrado: WhatsApp + senha.
+  if (phone || password) {
+    const fone = String(phone || '').replace(/\D/g, '');
+    if (!fone || !password) return res.status(400).json({ error: 'Informe o WhatsApp e a senha.' });
+    const { rows } = await pool.query('SELECT * FROM couriers WHERE phone = $1', [fone]);
+    const c = rows[0];
+    if (!c || !confereSenha(password, c.password_hash)) {
+      return res.status(401).json({ error: 'WhatsApp ou senha incorretos.' });
+    }
+    if (!c.active) return res.status(401).json({ error: 'Cadastro desativado. Fale com o SENSHI.' });
+    const token = signToken({ role: 'delivery', courierId: c.id, exp: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+    return res.json({ token, courier: courierPublic(c) });
+  }
+  // Código compartilhado do SENSHI (continua funcionando).
   const settings = await getSettings();
   const esperado = settings.delivery_code || DELIVERY_CODE_DEFAULT;
   if (!code || !safeEqual(sha256(String(code)), sha256(esperado))) {
     return res.status(401).json({ error: 'Código incorreto.' });
   }
   const token = signToken({ role: 'delivery', exp: Date.now() + 30 * 24 * 60 * 60 * 1000 });
-  res.json({ token });
+  res.json({ token, courier: null });
+}));
+
+/* Dados do entregador logado (nome, foto, Pix) — ou null no código compartilhado. */
+app.get('/api/delivery/me', requireDelivery, asyncHandler(async (req, res) => {
+  res.json({ courier: courierPublic(req.courier) });
+}));
+
+/* Entregador cadastrado muda os próprios dados (nome, WhatsApp, foto, Pix). */
+app.put('/api/delivery/me', requireDelivery, asyncHandler(async (req, res) => {
+  if (!req.courier) return res.status(400).json({ error: 'Entre com sua conta de entregador para mudar os dados.' });
+  const { name, phone, photo, pixKey } = req.body || {};
+  const nome = typeof name === 'string' && name.trim() ? name.trim() : req.courier.name;
+  if (nome.length < 2) return res.status(400).json({ error: 'Informe seu nome completo.' });
+  const fone = typeof phone === 'string' && phone.trim()
+    ? String(phone).replace(/\D/g, '') : req.courier.phone;
+  if (fone.length < 10 || fone.length > 13) return res.status(400).json({ error: 'Informe um WhatsApp válido com DDD.' });
+  let foto = req.courier.photo;
+  if (photo === null || photo === '') foto = null;
+  else if (typeof photo === 'string' && photo) {
+    if (!photo.startsWith('data:image/')) return res.status(400).json({ error: 'A foto precisa ser uma imagem.' });
+    if (photo.length > 400000) return res.status(400).json({ error: 'A foto está muito grande. Tire outra foto.' });
+    foto = photo;
+  }
+  const chave = typeof pixKey === 'string' ? pixKey.trim().slice(0, 77) : (req.courier.pix_key || '');
+  if (fone !== req.courier.phone) {
+    const outro = await pool.query('SELECT id FROM couriers WHERE phone = $1 AND id <> $2', [fone, req.courier.id]);
+    if (outro.rows.length) return res.status(409).json({ error: 'Esse WhatsApp já está cadastrado em outra conta.' });
+  }
+  const { rows } = await pool.query(
+    `UPDATE couriers SET name = $2, phone = $3, photo = $4, pix_key = $5 WHERE id = $1
+     RETURNING id, name, phone, photo, pix_key, active, created_at`,
+    [req.courier.id, nome, fone, foto, chave]
+  );
+  res.json({ courier: courierPublic(rows[0]) });
 }));
 
 /* Pedidos para entregar hoje: "saiu" primeiro, depois "em preparação". */
 app.get('/api/delivery/orders', requireDelivery, asyncHandler(async (req, res) => {
   const date = nowInTZ().date;
   const { rows } = await pool.query(
-    `SELECT * FROM orders WHERE order_date = $1 AND etapa IN ('saiu','preparacao') AND status <> 'rejected'
-     ORDER BY CASE WHEN etapa = 'saiu' THEN 0 ELSE 1 END, daily_number ASC`,
+    `${PEDIDO_COM_ENTREGADOR} WHERE o.order_date = $1 AND o.etapa IN ('saiu','preparacao') AND o.status <> 'rejected'
+     ORDER BY CASE WHEN o.etapa = 'saiu' THEN 0 ELSE 1 END, o.daily_number ASC`,
     [date]
   );
   res.json({ date, orders: rows.map(deliveryOrderOut) });
@@ -535,13 +716,13 @@ app.get('/api/delivery/orders', requireDelivery, asyncHandler(async (req, res) =
 app.get('/api/delivery/offers', requireDelivery, asyncHandler(async (req, res) => {
   const date = nowInTZ().date;
   const { rows } = await pool.query(
-    `SELECT * FROM orders WHERE order_date = $1 AND delivery_status = 'offered' AND status = 'accepted'
-     ORDER BY daily_number ASC`,
+    `${PEDIDO_COM_ENTREGADOR} WHERE o.order_date = $1 AND o.delivery_status = 'offered' AND o.status = 'accepted'
+     ORDER BY o.daily_number ASC`,
     [date]
   );
   const aceitos = await pool.query(
-    `SELECT * FROM orders WHERE order_date = $1 AND delivery_status = 'accepted' AND status = 'accepted'
-     ORDER BY daily_number ASC`,
+    `${PEDIDO_COM_ENTREGADOR} WHERE o.order_date = $1 AND o.delivery_status = 'accepted' AND o.status = 'accepted'
+     ORDER BY o.daily_number ASC`,
     [date]
   );
   const dezMin = 10 * 60 * 1000;
@@ -560,14 +741,19 @@ app.post('/api/delivery/offers/:id/accept', requireDelivery, asyncHandler(async 
   if (o.delivery_status !== 'offered') {
     return res.status(409).json({ error: 'Essa oferta já foi aceita ou recusada.' });
   }
-  const chave = typeof courierPixKey === 'string' && courierPixKey.trim()
+  // Chave Pix: a que o entregador mandou, ou a do cadastro dele.
+  let chave = typeof courierPixKey === 'string' && courierPixKey.trim()
     ? courierPixKey.trim().slice(0, 77) : null;
-  const upd = await pool.query(
+  if (!chave && req.courier) chave = req.courier.pix_key || null;
+  await pool.query(
     `UPDATE orders SET delivery_status = 'accepted', etapa = 'saiu',
-       courier_pix_key = COALESCE($2, courier_pix_key), delivery_accepted_at = now() WHERE id = $1 RETURNING *`,
-    [req.params.id, chave]
+       courier_id = $2, courier_pix_key = COALESCE($3, courier_pix_key), delivery_accepted_at = now() WHERE id = $1`,
+    [req.params.id, req.courierId, chave]
   );
-  res.json(deliveryOrderOut(upd.rows[0]));
+  const atualizado = await pool.query(
+    `${PEDIDO_COM_ENTREGADOR} WHERE o.id = $1`, [req.params.id]
+  );
+  res.json(deliveryOrderOut(atualizado.rows[0]));
 }));
 
 /* Entregador recusa a oferta: volta para o dono decidir (ele vê "recusado" no ADM). */
@@ -769,8 +955,30 @@ function orderOut(r) {
     courierPixKey: r.courier_pix_key || null,
     courierLocation: (r.courier_lat != null && r.courier_lng != null)
       ? { lat: Number(r.courier_lat), lng: Number(r.courier_lng), at: r.courier_loc_at } : null,
+    courier: courierFromRow(r, false),
   };
 }
+
+/* Entregadores cadastrados (ADM): lista com foto, nome, telefone e Pix. */
+app.get('/api/admin/couriers', requireAdmin, asyncHandler(async (req, res) => {
+  const { rows } = await pool.query(
+    'SELECT id, name, phone, photo, pix_key, active, created_at FROM couriers ORDER BY name'
+  );
+  res.json(rows.map(courierPublic));
+}));
+
+/* ADM desativa (ou reativa) um entregador — ele não entra mais no app. */
+app.patch('/api/admin/couriers/:id', requireAdmin, asyncHandler(async (req, res) => {
+  const { active } = req.body || {};
+  if (typeof active !== 'boolean') return res.status(400).json({ error: 'Informe se ativa ou desativa.' });
+  const { rows } = await pool.query(
+    `UPDATE couriers SET active = $2 WHERE id = $1
+     RETURNING id, name, phone, photo, pix_key, active, created_at`,
+    [req.params.id, active]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'Entregador não encontrado.' });
+  res.json(courierPublic(rows[0]));
+}));
 
 /* Etapas do acompanhamento do pedido (cliente vê no site). */
 const ETAPAS_VALIDAS = ['recebido', 'preparacao', 'saiu', 'entregue'];
@@ -778,8 +986,7 @@ const ETAPAS_VALIDAS = ['recebido', 'preparacao', 'saiu', 'entregue'];
 /* Acompanhamento público: o cliente consulta o pedido pelo id (link do pedido). */
 app.get('/api/public/orders/:id', asyncHandler(async (req, res) => {
   const { rows } = await pool.query(
-    'SELECT id, daily_number, order_date, total, status, etapa, courier_arrived, delivery_fee, delivery_fee_paid, courier_pix_key, courier_lat, courier_lng, courier_loc_at, created_at FROM orders WHERE id = $1',
-    [req.params.id]
+    `${PEDIDO_COM_ENTREGADOR} WHERE o.id = $1`, [req.params.id]
   );
   if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
   const r = rows[0];
@@ -791,6 +998,7 @@ app.get('/api/public/orders/:id', asyncHandler(async (req, res) => {
     deliveryFee: r.delivery_fee != null ? Number(r.delivery_fee) : null,
     deliveryFeePaid: !!r.delivery_fee_paid,
     courierPixKey: r.courier_pix_key || null,
+    courier: courierFromRow(r, true),
     courierLocation: (r.courier_lat != null && r.courier_lng != null)
       ? { lat: Number(r.courier_lat), lng: Number(r.courier_lng), at: r.courier_loc_at } : null,
     pixKey: settings.pix_key,
@@ -838,7 +1046,7 @@ app.get('/api/public/orders/:id/delivery-qr', asyncHandler(async (req, res) => {
 app.get('/api/admin/orders', requireAdmin, asyncHandler(async (req, res) => {
   const date = req.query.date || nowInTZ().date;
   const { rows } = await pool.query(
-    'SELECT * FROM orders WHERE order_date = $1 ORDER BY daily_number DESC', [date]
+    `${PEDIDO_COM_ENTREGADOR} WHERE o.order_date = $1 ORDER BY o.daily_number DESC`, [date]
   );
   res.json({ date, orders: rows.map(orderOut) });
 }));
@@ -1044,6 +1252,101 @@ app.get('/api/admin/cash', requireAdmin, asyncHandler(async (req, res) => {
   const paid = rows.filter((o) => o.payment_status === 'paid' && o.status !== 'rejected')
     .reduce((s, o) => s + Number(o.total), 0);
   res.json({ ...rep, paid: Math.round(paid * 100) / 100, allOrders: rows.map(orderOut) });
+}));
+
+/* ------------------------------------------------------------------ */
+/* Caixa: abrir e fechar (o site do cliente só recebe pedidos com o    */
+/* caixa aberto)                                                       */
+/* ------------------------------------------------------------------ */
+
+/* Resumo do dia para o caixa: inicial + vendas por pagamento. */
+function resumoCaixaDia(date, orders, initial) {
+  const rep = reportFromOrders(date, orders);
+  const cashSales = Number((rep.byPayment || {}).dinheiro || 0);
+  return {
+    initialAmount: Math.round(Number(initial || 0) * 100) / 100,
+    totalSales: rep.total, byPayment: rep.byPayment, orderCount: rep.orderCount,
+    cashSales: Math.round(cashSales * 100) / 100,
+    totalInCash: Math.round((Number(initial || 0) + cashSales) * 100) / 100,
+  };
+}
+
+function registerOut(r) {
+  return {
+    id: r.id, date: String(r.closing_date).slice(0, 10),
+    openedAt: r.opened_at, closedAt: r.closed_at,
+    initialAmount: Number(r.initial_amount),
+    totalSales: Number(r.total_sales), byPayment: r.by_payment || {},
+    cashSales: Number(r.cash_sales), totalInCash: Number(r.total_in_cash),
+    orderCount: r.order_count,
+  };
+}
+
+app.get('/api/admin/cash/register', requireAdmin, asyncHandler(async (req, res) => {
+  const date = nowInTZ().date;
+  const { rows } = await pool.query(
+    'SELECT * FROM cash_registers WHERE closing_date = $1 ORDER BY id DESC LIMIT 1', [date]
+  );
+  const orders = await pool.query('SELECT * FROM orders WHERE order_date = $1', [date]);
+  const reg = rows[0] || null;
+  if (!reg) {
+    return res.json({ date, status: 'none', register: null, summary: resumoCaixaDia(date, orders.rows, 0) });
+  }
+  if (reg.closed_at) {
+    return res.json({
+      date, status: 'closed', register: registerOut(reg),
+      summary: {
+        initialAmount: Number(reg.initial_amount), totalSales: Number(reg.total_sales),
+        byPayment: reg.by_payment || {}, cashSales: Number(reg.cash_sales),
+        totalInCash: Number(reg.total_in_cash), orderCount: reg.order_count,
+      },
+    });
+  }
+  res.json({
+    date, status: 'open', register: registerOut(reg),
+    summary: resumoCaixaDia(date, orders.rows, Number(reg.initial_amount)),
+  });
+}));
+
+app.post('/api/admin/cash/open', requireAdmin, asyncHandler(async (req, res) => {
+  const date = nowInTZ().date;
+  const inicial = Number((req.body && req.body.initialAmount) || 0);
+  if (!(inicial >= 0)) return res.status(400).json({ error: 'Informe o valor inicial (pode ser 0).' });
+  const { rows } = await pool.query(
+    'SELECT * FROM cash_registers WHERE closing_date = $1 ORDER BY id DESC LIMIT 1', [date]
+  );
+  if (rows.length && !rows[0].closed_at) return res.status(400).json({ error: 'O caixa de hoje já está aberto.' });
+  if (rows.length && rows[0].closed_at) return res.status(400).json({ error: 'O caixa de hoje já foi fechado.' });
+  const ins = await pool.query(
+    `INSERT INTO cash_registers (closing_date, initial_amount) VALUES ($1,$2) RETURNING *`,
+    [date, Math.round(inicial * 100) / 100]
+  );
+  res.status(201).json({ date, status: 'open', register: registerOut(ins.rows[0]) });
+}));
+
+app.post('/api/admin/cash/close', requireAdmin, asyncHandler(async (req, res) => {
+  const date = nowInTZ().date;
+  const { rows } = await pool.query(
+    'SELECT * FROM cash_registers WHERE closing_date = $1 ORDER BY id DESC LIMIT 1', [date]
+  );
+  if (!rows.length || rows[0].closed_at) return res.status(400).json({ error: 'Não há caixa aberto hoje.' });
+  const reg = rows[0];
+  const orders = await pool.query('SELECT * FROM orders WHERE order_date = $1', [date]);
+  const s = resumoCaixaDia(date, orders.rows, Number(reg.initial_amount));
+  const upd = await pool.query(
+    `UPDATE cash_registers SET closed_at = now(), total_sales = $2, by_payment = $3,
+       cash_sales = $4, total_in_cash = $5, order_count = $6 WHERE id = $1 RETURNING *`,
+    [reg.id, s.totalSales, JSON.stringify(s.byPayment), s.cashSales, s.totalInCash, s.orderCount]
+  );
+  res.json({ date, status: 'closed', register: registerOut(upd.rows[0]), summary: s });
+}));
+
+/* Fechamentos anteriores (só os já fechados, do mais recente ao mais antigo). */
+app.get('/api/admin/cash/closings', requireAdmin, asyncHandler(async (req, res) => {
+  const { rows } = await pool.query(
+    'SELECT * FROM cash_registers WHERE closed_at IS NOT NULL ORDER BY closing_date DESC, id DESC LIMIT 30'
+  );
+  res.json(rows.map(registerOut));
 }));
 
 app.get('/api/admin/reports', requireAdmin, asyncHandler(async (req, res) => {
