@@ -1,0 +1,638 @@
+/**
+ * SENSHI — site de pedidos do cliente + painel ADM, com Postgres.
+ *
+ * Um único servidor Express:
+ *  - Site do cliente em `/` (cardápio público, checkout, Pix/dinheiro/cartão)
+ *  - Painel ADM em `/admin` (login, pedidos, cardápio, caixa, relatórios, config)
+ *  - API pública em `/api/public/*` e API do ADM em `/api/admin/*`
+ *  - Banco Postgres via DATABASE_URL (Railway: referenciar o Postgres do
+ *    projeto "Senshi API" — Add a Variable Reference -> DATABASE_URL).
+ *
+ * Regras de negócio (as que o dono já confirmou):
+ *  - Abre às 11h todos os dias; fecha 22h, exceto quarta e domingo (23h30).
+ *  - Pedidos numerados por dia, do 1, zerando no dia seguinte.
+ *  - Pix só é enviado depois que o cliente confirma que fez o Pix
+ *    (declaração do cliente — o servidor não confere o Pix no banco).
+ *  - Preço e total são calculados no servidor, nunca no que o navegador manda.
+ *  - Modo da loja: "auto" (segue o horário), "open" (aberta à força) ou
+ *    "closed" (fechada à força). O modo manual tem prioridade sobre o horário.
+ */
+'use strict';
+
+const express = require('express');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const { Pool } = require('pg');
+
+const PORT = process.env.PORT || 3000;
+const TZ = 'America/Maceio';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'senshi123';
+const TOKEN_SECRET = process.env.ADMIN_TOKEN_SECRET || 'senshi-dev-secret-troque-em-producao';
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.DATABASE_URL && /railway|render|neon|supabase/i.test(process.env.DATABASE_URL)
+    ? { rejectUnauthorized: false }
+    : undefined,
+});
+
+const app = express();
+app.use(express.json({ limit: '1mb' }));
+app.use(express.static(path.join(__dirname, 'public')));
+
+/* ------------------------------------------------------------------ */
+/* Utilidades                                                          */
+/* ------------------------------------------------------------------ */
+
+const BRL = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+function sha256(s) {
+  return crypto.createHash('sha256').update(String(s)).digest('hex');
+}
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a));
+  const bb = Buffer.from(String(b));
+  return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+}
+function signToken(payload) {
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto.createHmac('sha256', TOKEN_SECRET).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+function verifyToken(token) {
+  if (!token) return null;
+  const [body, sig] = String(token).split('.');
+  if (!body || !sig) return null;
+  const expect = crypto.createHmac('sha256', TOKEN_SECRET).update(body).digest('base64url');
+  if (!safeEqual(sig, expect)) return null;
+  try {
+    const p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (!p.exp || Date.now() > p.exp) return null;
+    return p;
+  } catch { return null; }
+}
+
+function defaultHours() {
+  return [
+    { open: '11:00', close: '23:30', closed: false }, // domingo
+    { open: '11:00', close: '22:00', closed: false }, // segunda
+    { open: '11:00', close: '22:00', closed: false }, // terça
+    { open: '11:00', close: '23:30', closed: false }, // quarta
+    { open: '11:00', close: '22:00', closed: false }, // quinta
+    { open: '11:00', close: '22:00', closed: false }, // sexta
+    { open: '11:00', close: '22:00', closed: false }, // sábado
+  ];
+}
+
+/** Data/hora atuais no fuso da loja. Retorna { date: 'YYYY-MM-DD', weekday: 0-6, hhmm: 'HH:MM' }. */
+function nowInTZ(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(date);
+  const get = (t) => parts.find((p) => p.type === t).value;
+  const y = get('year'), m = get('month'), d = get('day');
+  // weekday via UTC date of the local Y/M/D
+  const weekday = new Date(Date.UTC(+y, +m - 1, +d)).getUTCDay();
+  return { date: `${y}-${m}-${d}`, weekday, hhmm: `${get('hour')}:${get('minute')}` };
+}
+
+function minutes(hhmm) {
+  const [h, m] = String(hhmm).split(':').map(Number);
+  return h * 60 + m;
+}
+
+/** Status da loja a partir das configurações. Retorna { open, mode, reason, today }. */
+function computeOpen(settings, now = nowInTZ()) {
+  const hours = Array.isArray(settings.hours) && settings.hours.length === 7
+    ? settings.hours : defaultHours();
+  const today = hours[now.weekday] || { open: '11:00', close: '22:00', closed: false };
+  const mode = settings.store_open || 'auto';
+  if (mode === 'open') return { open: true, mode, reason: 'Aberta pelo ADM', today };
+  if (mode === 'closed') return { open: false, mode, reason: 'Fechada pelo ADM', today };
+  if (today.closed) return { open: false, mode, reason: 'Fechada hoje', today };
+  const t = minutes(now.hhmm);
+  if (t < minutes(today.open)) return { open: false, mode, reason: `Abre hoje às ${today.open}`, today };
+  if (t >= minutes(today.close)) return { open: false, mode, reason: `Fechou às ${today.close}`, today };
+  return { open: true, mode, reason: 'Aberto agora', today };
+}
+
+async function getSettings() {
+  const { rows } = await pool.query('SELECT * FROM settings WHERE id = 1');
+  if (!rows.length) throw new Error('settings not seeded');
+  const s = rows[0];
+  return {
+    whatsapp: s.whatsapp,
+    pix_key: s.pix_key,
+    site_url: s.site_url || '',
+    store_open: s.store_open || 'auto',
+    hours: s.hours || defaultHours(),
+  };
+}
+
+function requireAdmin(req, res, next) {
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const payload = verifyToken(token);
+  if (!payload || payload.role !== 'admin') {
+    return res.status(401).json({ error: 'Não autorizado. Entre no ADM.' });
+  }
+  next();
+}
+
+const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+/* ------------------------------------------------------------------ */
+/* Banco: tabelas + seed                                               */
+/* ------------------------------------------------------------------ */
+
+async function initDb() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS settings (
+      id INTEGER PRIMARY KEY,
+      whatsapp TEXT NOT NULL DEFAULT '5582991116249',
+      pix_key TEXT NOT NULL DEFAULT '82991116249',
+      site_url TEXT NOT NULL DEFAULT '',
+      store_open TEXT NOT NULL DEFAULT 'auto',
+      hours JSONB NOT NULL DEFAULT '[]'::jsonb,
+      admin_password_hash TEXT NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS menu_items (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      units TEXT NOT NULL DEFAULT '',
+      price NUMERIC(10,2) NOT NULL,
+      category TEXT NOT NULL,
+      image TEXT NOT NULL DEFAULT '',
+      badge TEXT,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      available BOOLEAN NOT NULL DEFAULT TRUE
+    );
+    CREATE TABLE IF NOT EXISTS orders (
+      id SERIAL PRIMARY KEY,
+      daily_number INTEGER NOT NULL,
+      order_date DATE NOT NULL,
+      customer_name TEXT NOT NULL,
+      customer_phone TEXT NOT NULL,
+      customer_address TEXT NOT NULL,
+      payment_method TEXT NOT NULL,
+      pix_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
+      change_for NUMERIC(10,2),
+      items JSONB NOT NULL,
+      subtotal NUMERIC(10,2) NOT NULL,
+      total NUMERIC(10,2) NOT NULL,
+      status TEXT NOT NULL DEFAULT 'new',
+      payment_status TEXT NOT NULL DEFAULT 'pending',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_orders_date ON orders (order_date, daily_number);
+    CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status);
+    CREATE TABLE IF NOT EXISTS daily_reports (
+      id SERIAL PRIMARY KEY,
+      report_date DATE NOT NULL UNIQUE,
+      total NUMERIC(10,2) NOT NULL DEFAULT 0,
+      order_count INTEGER NOT NULL DEFAULT 0,
+      amount_to_receive NUMERIC(10,2) NOT NULL DEFAULT 0,
+      by_payment JSONB NOT NULL DEFAULT '{}'::jsonb,
+      orders JSONB NOT NULL DEFAULT '[]'::jsonb,
+      saved_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `);
+
+  // Seed das configurações (só na primeira vez).
+  const { rows } = await pool.query('SELECT id FROM settings WHERE id = 1');
+  if (!rows.length) {
+    await pool.query(
+      `INSERT INTO settings (id, whatsapp, pix_key, site_url, store_open, hours, admin_password_hash)
+       VALUES (1, $1, $2, '', 'auto', $3, $4)`,
+      ['5582991116249', '82991116249', JSON.stringify(defaultHours()), sha256(ADMIN_PASSWORD)]
+    );
+  }
+
+  // Seed do cardápio (só se a tabela estiver vazia) — 27 itens com foto real.
+  const count = await pool.query('SELECT COUNT(*)::int AS n FROM menu_items');
+  if (count.rows[0].n === 0) {
+    const menuPath = path.join(__dirname, 'menu.json');
+    const menu = JSON.parse(fs.readFileSync(menuPath, 'utf8'));
+    for (const it of menu) {
+      await pool.query(
+        `INSERT INTO menu_items (id, name, description, units, price, category, image, badge, sort_order, available)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE)`,
+        [it.id, it.name, it.description, it.units, it.price, it.category, it.image, it.badge || null, it.sort_order]
+      );
+    }
+    console.log(`Seed: ${menu.length} itens do cardápio.`);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* API pública (site do cliente, sem login)                            */
+/* ------------------------------------------------------------------ */
+
+app.get('/api/health', asyncHandler(async (req, res) => {
+  await pool.query('SELECT 1');
+  res.json({ ok: true, time: new Date().toISOString() });
+}));
+
+app.get('/api/public/store', asyncHandler(async (req, res) => {
+  const settings = await getSettings();
+  const now = nowInTZ();
+  const st = computeOpen(settings, now);
+  res.json({
+    whatsapp: settings.whatsapp,
+    pixKey: settings.pix_key,
+    siteUrl: settings.site_url,
+    storeOpen: settings.store_open,
+    hours: settings.hours,
+    now,
+    open: st.open,
+    openReason: st.reason,
+    today: st.today,
+  });
+}));
+
+app.get('/api/public/menu', asyncHandler(async (req, res) => {
+  const { rows } = await pool.query(
+    'SELECT id, name, description, units, price, category, image, badge, sort_order, available FROM menu_items ORDER BY sort_order'
+  );
+  res.json(rows.map((r) => ({ ...r, price: Number(r.price) })));
+}));
+
+app.post('/api/public/orders', asyncHandler(async (req, res) => {
+  const settings = await getSettings();
+  const now = nowInTZ();
+  const st = computeOpen(settings, now);
+  if (!st.open) {
+    return res.status(403).json({ error: `A loja está fechada agora. ${st.reason}.` });
+  }
+
+  const { customer, items, paymentMethod, pixConfirmed, changeFor } = req.body || {};
+  if (!customer || !customer.name || !customer.phone || !customer.address) {
+    return res.status(400).json({ error: 'Informe nome, WhatsApp e endereço.' });
+  }
+  if (!Array.isArray(items) || !items.length) {
+    return res.status(400).json({ error: 'Escolha pelo menos um item.' });
+  }
+  const method = String(paymentMethod || '');
+  if (!['pix', 'dinheiro', 'credito', 'debito'].includes(method)) {
+    return res.status(400).json({ error: 'Escolha a forma de pagamento.' });
+  }
+  if (method === 'pix' && pixConfirmed !== true) {
+    return res.status(400).json({ error: 'Confirme que você fez o Pix para enviar o pedido.' });
+  }
+
+  // Preços sempre do banco — nunca do que o navegador manda.
+  const ids = [...new Set(items.map((i) => String(i.id)))];
+  const placeholders = ids.map((_, i) => `$${i + 1}`).join(',');
+  const { rows } = await pool.query(`SELECT * FROM menu_items WHERE id IN (${placeholders})`, ids);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const orderItems = [];
+  let total = 0;
+  for (const it of items) {
+    const db = byId.get(String(it.id));
+    const qty = Math.max(1, Math.min(99, parseInt(it.qty, 10) || 1));
+    if (!db || !db.available) {
+      return res.status(400).json({ error: `Item indisponível: ${it.id}` });
+    }
+    const price = Number(db.price);
+    total += price * qty;
+    orderItems.push({ id: db.id, name: db.name, units: db.units, price, qty });
+  }
+  total = Math.round(total * 100) / 100;
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const max = await client.query(
+      'SELECT COALESCE(MAX(daily_number), 0) AS n FROM orders WHERE order_date = $1',
+      [now.date]
+    );
+    const dailyNumber = max.rows[0].n + 1;
+    const inserted = await client.query(
+      `INSERT INTO orders
+         (daily_number, order_date, customer_name, customer_phone, customer_address,
+          payment_method, pix_confirmed, change_for, items, subtotal, total, status, payment_status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'new',$12)
+       RETURNING id, daily_number, created_at`,
+      [dailyNumber, now.date, customer.name.trim(), customer.phone.trim(), customer.address.trim(),
+       method, method === 'pix', changeFor ? Number(changeFor) : null,
+       JSON.stringify(orderItems), total, total, method === 'pix' ? 'paid' : 'pending']
+    );
+    await client.query('COMMIT');
+    res.status(201).json({
+      id: inserted.rows[0].id,
+      dailyNumber,
+      total,
+      totalFormatted: BRL(total),
+      date: now.date,
+      whatsapp: settings.whatsapp,
+      message: `Pedido #${dailyNumber} recebido!`,
+    });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}));
+
+/* ------------------------------------------------------------------ */
+/* API do ADM (com login)                                              */
+/* ------------------------------------------------------------------ */
+
+app.post('/api/admin/login', asyncHandler(async (req, res) => {
+  const { password } = req.body || {};
+  const { rows } = await pool.query('SELECT admin_password_hash FROM settings WHERE id = 1');
+  const hash = rows[0] && rows[0].admin_password_hash;
+  if (!password || !hash || !safeEqual(sha256(password), hash)) {
+    return res.status(401).json({ error: 'Senha incorreta.' });
+  }
+  const token = signToken({ role: 'admin', exp: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+  res.json({ token });
+}));
+
+app.post('/api/admin/password', requireAdmin, asyncHandler(async (req, res) => {
+  const { current, next } = req.body || {};
+  const { rows } = await pool.query('SELECT admin_password_hash FROM settings WHERE id = 1');
+  if (!current || !safeEqual(sha256(current), rows[0].admin_password_hash)) {
+    return res.status(400).json({ error: 'Senha atual incorreta.' });
+  }
+  if (!next || String(next).length < 4) {
+    return res.status(400).json({ error: 'A nova senha precisa de pelo menos 4 caracteres.' });
+  }
+  await pool.query('UPDATE settings SET admin_password_hash = $1, updated_at = now() WHERE id = 1', [sha256(next)]);
+  res.json({ ok: true });
+}));
+
+app.get('/api/admin/settings', requireAdmin, asyncHandler(async (req, res) => {
+  res.json(await getSettings());
+}));
+
+app.put('/api/admin/settings', requireAdmin, asyncHandler(async (req, res) => {
+  const { whatsapp, pixKey, siteUrl, storeOpen, hours } = req.body || {};
+  const cur = await getSettings();
+  const clean = (v, fallback) => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
+  const cleanHours = Array.isArray(hours) && hours.length === 7
+    ? hours.map((h, i) => ({
+      open: /^\d{2}:\d{2}$/.test(h.open || '') ? h.open : (cur.hours[i] || defaultHours()[i]).open,
+      close: /^\d{2}:\d{2}$/.test(h.close || '') ? h.close : (cur.hours[i] || defaultHours()[i]).close,
+      closed: h.closed === true,
+    }))
+    : cur.hours;
+  const mode = ['auto', 'open', 'closed'].includes(storeOpen) ? storeOpen : cur.store_open;
+  await pool.query(
+    `UPDATE settings SET whatsapp=$1, pix_key=$2, site_url=$3, store_open=$4, hours=$5, updated_at=now() WHERE id=1`,
+    [clean(whatsapp, cur.whatsapp).replace(/\D/g, ''), clean(pixKey, cur.pix_key).replace(/\D/g, ''),
+     clean(siteUrl, cur.site_url), mode, JSON.stringify(cleanHours)]
+  );
+  res.json(await getSettings());
+}));
+
+function orderOut(r) {
+  return {
+    id: r.id, dailyNumber: r.daily_number, date: r.order_date,
+    customer: { name: r.customer_name, phone: r.customer_phone, address: r.customer_address },
+    paymentMethod: r.payment_method, pixConfirmed: r.pix_confirmed, changeFor: r.change_for ? Number(r.change_for) : null,
+    items: r.items, subtotal: Number(r.subtotal), total: Number(r.total),
+    status: r.status, paymentStatus: r.payment_status, createdAt: r.created_at,
+  };
+}
+
+app.get('/api/admin/orders', requireAdmin, asyncHandler(async (req, res) => {
+  const date = req.query.date || nowInTZ().date;
+  const { rows } = await pool.query(
+    'SELECT * FROM orders WHERE order_date = $1 ORDER BY daily_number DESC', [date]
+  );
+  res.json({ date, orders: rows.map(orderOut) });
+}));
+
+app.patch('/api/admin/orders/:id', requireAdmin, asyncHandler(async (req, res) => {
+  const { status, paymentStatus } = req.body || {};
+  const sets = [];
+  const vals = [];
+  if (['new', 'accepted', 'rejected', 'delivered'].includes(status)) { vals.push(status); sets.push(`status = $${vals.length}`); }
+  if (['pending', 'paid'].includes(paymentStatus)) { vals.push(paymentStatus); sets.push(`payment_status = $${vals.length}`); }
+  if (!sets.length) return res.status(400).json({ error: 'Nada para atualizar.' });
+  vals.push(req.params.id);
+  const { rows } = await pool.query(
+    `UPDATE orders SET ${sets.join(', ')} WHERE id = $${vals.length} RETURNING *`, vals
+  );
+  if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  res.json(orderOut(rows[0]));
+}));
+
+/* Pedido lançado manualmente pelo dono (pedido que chegou por telefone/WhatsApp). */
+app.post('/api/admin/orders', requireAdmin, asyncHandler(async (req, res) => {
+  const settings = await getSettings();
+  const now = nowInTZ();
+  const { customer, items, paymentMethod } = req.body || {};
+  if (!customer || !customer.name || !Array.isArray(items) || !items.length) {
+    return res.status(400).json({ error: 'Informe o cliente e os itens.' });
+  }
+  const method = ['pix', 'dinheiro', 'credito', 'debito'].includes(paymentMethod) ? paymentMethod : 'dinheiro';
+  const ids = [...new Set(items.map((i) => String(i.id)))];
+  const placeholders = ids.map((_, i) => `$${i + 1}`).join(',');
+  const { rows } = await pool.query(`SELECT * FROM menu_items WHERE id IN (${placeholders})`, ids);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const orderItems = [];
+  let total = 0;
+  for (const it of items) {
+    const db = byId.get(String(it.id));
+    if (!db) return res.status(400).json({ error: `Item não existe: ${it.id}` });
+    const qty = Math.max(1, Math.min(99, parseInt(it.qty, 10) || 1));
+    const price = Number(db.price);
+    total += price * qty;
+    orderItems.push({ id: db.id, name: db.name, units: db.units, price, qty });
+  }
+  total = Math.round(total * 100) / 100;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const max = await client.query('SELECT COALESCE(MAX(daily_number), 0) AS n FROM orders WHERE order_date = $1', [now.date]);
+    const dailyNumber = max.rows[0].n + 1;
+    const inserted = await client.query(
+      `INSERT INTO orders (daily_number, order_date, customer_name, customer_phone, customer_address,
+        payment_method, pix_confirmed, items, subtotal, total, status, payment_status)
+       VALUES ($1,$2,$3,$4,$5,$6,FALSE,$7,$8,$9,'accepted','pending') RETURNING *`,
+      [dailyNumber, now.date, customer.name.trim(), (customer.phone || '').trim(), (customer.address || '').trim(),
+       method, JSON.stringify(orderItems), total, total]
+    );
+    await client.query('COMMIT');
+    res.status(201).json(orderOut(inserted.rows[0]));
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}));
+
+app.get('/api/admin/menu', requireAdmin, asyncHandler(async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM menu_items ORDER BY sort_order');
+  res.json(rows.map((r) => ({ ...r, price: Number(r.price) })));
+}));
+
+app.post('/api/admin/menu', requireAdmin, asyncHandler(async (req, res) => {
+  const { id, name, description, units, price, category, image, badge } = req.body || {};
+  if (!id || !name || price === undefined) return res.status(400).json({ error: 'Informe id, nome e preço.' });
+  const max = await pool.query('SELECT COALESCE(MAX(sort_order), 0) AS n FROM menu_items');
+  const { rows } = await pool.query(
+    `INSERT INTO menu_items (id, name, description, units, price, category, image, badge, sort_order, available)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE) RETURNING *`,
+    [String(id).trim(), name.trim(), description || '', units || '', Number(price),
+     category || 'Outros', image || '', badge || null, max.rows[0].n + 1]
+  );
+  res.status(201).json(rows[0]);
+}));
+
+app.put('/api/admin/menu/:id', requireAdmin, asyncHandler(async (req, res) => {
+  const { name, description, units, price, category, image, badge, available, sortOrder } = req.body || {};
+  const { rows } = await pool.query(
+    `UPDATE menu_items SET
+       name = COALESCE($2, name), description = COALESCE($3, description),
+       units = COALESCE($4, units), price = COALESCE($5, price),
+       category = COALESCE($6, category), image = COALESCE($7, image),
+       badge = COALESCE($8, badge), available = COALESCE($9, available), sort_order = COALESCE($10, sort_order)
+     WHERE id = $1 RETURNING *`,
+    [req.params.id, name, description, units, price === undefined ? null : Number(price),
+     category, image, badge === undefined ? null : (badge || null),
+     available === undefined ? null : !!available, sortOrder === undefined ? null : Number(sortOrder)]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'Item não encontrado.' });
+  res.json(rows[0]);
+}));
+
+app.delete('/api/admin/menu/:id', requireAdmin, asyncHandler(async (req, res) => {
+  await pool.query('DELETE FROM menu_items WHERE id = $1', [req.params.id]);
+  res.json({ ok: true });
+}));
+
+function reportFromOrders(date, orders) {
+  const counted = orders.filter((o) => o.status === 'accepted' || o.status === 'delivered');
+  const total = counted.reduce((s, o) => s + Number(o.total), 0);
+  const toReceive = counted.filter((o) => o.payment_status === 'pending')
+    .reduce((s, o) => s + Number(o.total), 0);
+  const byPayment = {};
+  for (const o of counted) {
+    byPayment[o.payment_method] = (byPayment[o.payment_method] || 0) + Number(o.total);
+  }
+  return {
+    date,
+    total: Math.round(total * 100) / 100,
+    orderCount: counted.length,
+    amountToReceive: Math.round(toReceive * 100) / 100,
+    byPayment,
+    orders: counted.map(orderOut),
+  };
+}
+
+app.get('/api/admin/cash', requireAdmin, asyncHandler(async (req, res) => {
+  const date = req.query.date || nowInTZ().date;
+  const { rows } = await pool.query('SELECT * FROM orders WHERE order_date = $1 ORDER BY daily_number', [date]);
+  const rep = reportFromOrders(date, rows);
+  const paid = rows.filter((o) => o.payment_status === 'paid' && o.status !== 'rejected')
+    .reduce((s, o) => s + Number(o.total), 0);
+  res.json({ ...rep, paid: Math.round(paid * 100) / 100, allOrders: rows.map(orderOut) });
+}));
+
+app.get('/api/admin/reports', requireAdmin, asyncHandler(async (req, res) => {
+  const period = req.query.period || 'daily';
+  const ref = req.query.date || nowInTZ().date;
+  const [y, m, d] = ref.split('-').map(Number);
+  let start, end, label;
+  const iso = (dt) => dt.toISOString().slice(0, 10);
+  if (period === 'weekly') {
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    const dow = dt.getUTCDay();
+    start = new Date(Date.UTC(y, m - 1, d - dow));
+    end = new Date(Date.UTC(y, m - 1, d - dow + 6));
+    label = `Semana de ${iso(start)} a ${iso(end)}`;
+  } else if (period === 'monthly') {
+    start = new Date(Date.UTC(y, m - 1, 1));
+    end = new Date(Date.UTC(y, m, 0));
+    label = `Mês ${String(m).padStart(2, '0')}/${y}`;
+  } else if (period === 'annual') {
+    start = new Date(Date.UTC(y, 0, 1));
+    end = new Date(Date.UTC(y, 11, 31));
+    label = `Ano ${y}`;
+  } else {
+    start = new Date(Date.UTC(y, m - 1, d));
+    end = start;
+    label = `Dia ${ref}`;
+  }
+  const { rows } = await pool.query(
+    'SELECT * FROM orders WHERE order_date BETWEEN $1 AND $2 ORDER BY order_date, daily_number',
+    [iso(start), iso(end)]
+  );
+  const rep = reportFromOrders(ref, rows);
+  // Série por dia (por mês no anual).
+  const series = {};
+  for (const o of rows) {
+    if (o.status !== 'accepted' && o.status !== 'delivered') continue;
+    const key = period === 'annual' ? String(o.order_date).slice(0, 7) : String(o.order_date).slice(0, 10);
+    series[key] = (series[key] || 0) + Number(o.total);
+  }
+  res.json({ ...rep, label, period, start: iso(start), end: iso(end), series });
+}));
+
+app.post('/api/admin/reports/save', requireAdmin, asyncHandler(async (req, res) => {
+  const date = (req.body && req.body.date) || nowInTZ().date;
+  const { rows } = await pool.query('SELECT * FROM orders WHERE order_date = $1 ORDER BY daily_number', [date]);
+  const rep = reportFromOrders(date, rows);
+  const saved = await pool.query(
+    `INSERT INTO daily_reports (report_date, total, order_count, amount_to_receive, by_payment, orders)
+     VALUES ($1,$2,$3,$4,$5,$6)
+     ON CONFLICT (report_date) DO UPDATE
+       SET total = EXCLUDED.total, order_count = EXCLUDED.order_count,
+           amount_to_receive = EXCLUDED.amount_to_receive, by_payment = EXCLUDED.by_payment,
+           orders = EXCLUDED.orders, saved_at = now()
+     RETURNING *`,
+    [date, rep.total, rep.orderCount, rep.amountToReceive, JSON.stringify(rep.byPayment), JSON.stringify(rep.orders)]
+  );
+  res.json(saved.rows[0]);
+}));
+
+app.get('/api/admin/reports/saved', requireAdmin, asyncHandler(async (req, res) => {
+  // Salva sozinho os dias passados que têm pedidos e ainda não foram salvos.
+  const today = nowInTZ().date;
+  const missing = await pool.query(
+    `SELECT DISTINCT order_date FROM orders
+      WHERE order_date < $1 AND order_date NOT IN (SELECT report_date FROM daily_reports)`,
+    [today]
+  );
+  for (const r of missing.rows) {
+    const date = String(r.order_date).slice(0, 10);
+    const { rows } = await pool.query('SELECT * FROM orders WHERE order_date = $1 ORDER BY daily_number', [date]);
+    const rep = reportFromOrders(date, rows);
+    await pool.query(
+      `INSERT INTO daily_reports (report_date, total, order_count, amount_to_receive, by_payment, orders)
+       VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (report_date) DO NOTHING`,
+      [date, rep.total, rep.orderCount, rep.amountToReceive, JSON.stringify(rep.byPayment), JSON.stringify(rep.orders)]
+    );
+  }
+  const { rows } = await pool.query('SELECT * FROM daily_reports ORDER BY report_date DESC');
+  res.json(rows.map((r) => ({
+    date: String(r.report_date).slice(0, 10), total: Number(r.total), orderCount: r.order_count,
+    amountToReceive: Number(r.amount_to_receive), byPayment: r.by_payment, orders: r.orders, savedAt: r.saved_at,
+  })));
+}));
+
+/* Rotas das páginas */
+app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
+
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).json({ error: 'Erro no servidor. Tente de novo.' });
+});
+
+initDb()
+  .then(() => {
+    app.listen(PORT, () => console.log(`SENSHI rodando na porta ${PORT}`));
+  })
+  .catch((err) => {
+    console.error('Falha ao iniciar o banco:', err.message);
+    process.exit(1);
+  });
