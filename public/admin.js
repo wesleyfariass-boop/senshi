@@ -142,7 +142,7 @@ function comandaHTML(p) {
     <p style="text-align:center">${p.date} · ${new Date(p.createdAt).toLocaleTimeString('pt-BR')}</p>
     <hr>${linhas}<hr>
     <p><b>Total: ${BRL(p.total)}</b><br>Pagamento: ${p.paymentMethod}${p.pixConfirmed ? ' (Pix confirmado)' : ''}<br>
-    Cliente: ${p.customer.name}<br>WhatsApp: ${p.customer.phone}<br>Endereço: ${p.customer.address}</p>
+    Cliente: ${p.customer.name}<br>WhatsApp: ${p.customer.phone}<br>${p.fulfillment === 'retirada' ? 'RETIRADA NO LOCAL' : `Endereço: ${p.customer.address}`}</p>
   </div>`;
 }
 
@@ -153,7 +153,7 @@ function imprimirComanda(p) {
 function baixarComanda(p) {
   const txt = `SENSHI — PEDIDO #${p.dailyNumber}\n${p.date}\n\n` +
     p.items.map((i) => `${i.qty}x ${i.name} — ${BRL(i.price * i.qty)}`).join('\n') +
-    `\n\nTotal: ${BRL(p.total)}\nPagamento: ${p.paymentMethod}\nCliente: ${p.customer.name}\nWhatsApp: ${p.customer.phone}\nEndereço: ${p.customer.address}\n`;
+    `\n\nTotal: ${BRL(p.total)}\nPagamento: ${p.paymentMethod}\nCliente: ${p.customer.name}\nWhatsApp: ${p.customer.phone}\n${p.fulfillment === 'retirada' ? 'RETIRADA NO LOCAL' : `Endereço: ${p.customer.address}`}\n`;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' }));
   a.download = `comanda-pedido-${p.dailyNumber}.txt`;
@@ -206,7 +206,7 @@ function comandaTexto(p) {
   out.push(linha, coluna('TOTAL', dinheiroTxt(p.total)), linha,
     'Cliente: ' + semAcentos(p.customer.name));
   if (p.customer.phone) out.push('Telefone: ' + p.customer.phone);
-  out.push('Endereco: ' + semAcentos(p.customer.address),
+  out.push(p.fulfillment === 'retirada' ? 'RETIRADA NO LOCAL' : 'Endereco: ' + semAcentos(p.customer.address),
     'Pagamento: ' + semAcentos(PAG_TXT[p.paymentMethod] || p.paymentMethod) + ' (' + (p.paymentStatus === 'paid' ? 'pago' : 'a receber') + ')');
   if (p.changeFor) out.push('Troco para: ' + dinheiroTxt(p.changeFor));
   out.push(linha, centro('Obrigado pelo pedido!'), centro('SENSHI agradece'), '', '', '');
@@ -425,22 +425,25 @@ $('#btnSomOnOff').onclick = async () => {
 renderSonsAlerta();
 
 function pedidoHTML(p) {
+  const isRetirada = p.fulfillment === 'retirada';
   const hora = p.createdAt ? new Date(p.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
   const badge = p.status === 'new' ? '<span class="pill-status novo">NOVO</span>'
     : p.status === 'accepted' ? '<span class="pill-status aceito">ACEITO</span>'
-    : p.status === 'delivered' ? '<span class="pill-status aceito">ENTREGUE</span>'
+    : p.status === 'delivered' ? `<span class="pill-status aceito">${isRetirada ? 'RETIRADO' : 'ENTREGUE'}</span>`
     : '<span class="pill-status recusado">RECUSADO</span>';
-  const etapaTxt = { recebido: 'Recebido', preparacao: 'Em preparação', saiu: 'Saiu para entrega', entregue: 'Entregue' };
+  const etapaTxt = isRetirada
+    ? { recebido: 'Recebido', preparacao: 'Em preparação', saiu: 'Pronto para retirada', entregue: 'Retirado' }
+    : { recebido: 'Recebido', preparacao: 'Em preparação', saiu: 'Saiu para entrega', entregue: 'Entregue' };
   const etapaAtual = etapaTxt[p.etapa] || 'Recebido';
   const fone = (p.customer.phone || '').replace(/\D/g, '');
   const msgWhats = encodeURIComponent(`Olá, ${p.customer.name}! Aqui é o SENSHI — seu pedido #${p.dailyNumber} (${BRL(p.total)}) foi aceito. Obrigado!`);
   const linkWhats = `https://wa.me/55${fone}?text=${msgWhats}`;
   const classe = p.status === 'new' ? 'novo' : p.status === 'accepted' ? 'aceito' : p.status === 'delivered' ? 'entregue' : 'recusado';
   return `<div class="pedido ${classe}">
-    <div class="pedido-linha1"><b>#${p.dailyNumber} · ${p.customer.name}</b>${badge}</div>
+    <div class="pedido-linha1"><b>#${p.dailyNumber} · ${p.customer.name}</b>${badge}<span class="pill-ful${isRetirada ? ' retirada' : ''}">${isRetirada ? 'RETIRADA' : 'ENTREGA'}</span></div>
     <div class="pedido-linha2">${hora ? `${hora} · ` : ''}${p.customer.phone}</div>
     <div class="pedido-itens">${p.items.map((i) => `<div class="pedido-item"><span>${i.qty}x ${i.name}</span><b>${BRL(i.price * i.qty)}</b></div>`).join('')}</div>
-    <div class="pedido-endereco">${p.customer.address}</div>
+    ${isRetirada ? '<div class="pedido-endereco">🏃 Retirada no local — o cliente busca no SENSHI</div>' : `<div class="pedido-endereco">${p.customer.address}</div>`}
     <div class="pedido-rodape">
       <span class="pill-pag">${PAG_TXT[p.paymentMethod] || p.paymentMethod}</span>
       <span class="pill-pag">${p.paymentStatus === 'paid' ? 'PAGO' : 'PENDENTE'}</span>
@@ -449,7 +452,7 @@ function pedidoHTML(p) {
     <div class="pedido-etapa">Etapa: <b>${etapaAtual}</b></div>
     ${p.courierArrived ? '<div class="pedido-entrega">🛵 Entregador chegou no endereço</div>' : ''}
     ${p.courierLocation ? `<div class="pedido-entrega">🛵 <a href="https://www.google.com/maps/?q=${p.courierLocation.lat},${p.courierLocation.lng}" target="_blank" rel="noopener">Ver localização do entregador</a>${p.courierLocation.at ? ` · atualizado às ${new Date(p.courierLocation.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}</div>` : ''}
-    ${p.status === 'accepted' ? `<div class="pedido-entrega">
+    ${p.status === 'accepted' && !isRetirada ? `<div class="pedido-entrega">
       ${p.deliveryStatus === 'offered' ? `Entrega: <b>${BRL(p.deliveryFee)}</b> — aguardando o entregador…`
         : p.deliveryStatus === 'accepted' ? `Entrega: <b>${BRL(p.deliveryFee)}</b> — aceita pelo entregador`
         : p.deliveryStatus === 'refused' ? `Entrega: <b>${BRL(p.deliveryFee)}</b> — <span class="recusada">recusada pelo entregador</span>`
@@ -465,12 +468,12 @@ function pedidoHTML(p) {
     </div>` : ''}` : ''}
     ${p.status === 'accepted' ? `<div class="pedido-acoes-etapa">
       <button class="btn-etapa ${p.etapa === 'preparacao' ? 'atual' : ''}" data-etapa="preparacao" data-pedido="${p.id}">Em preparação</button>
-      <button class="btn-etapa ${p.etapa === 'saiu' ? 'atual' : ''}" data-etapa="saiu" data-pedido="${p.id}">Saiu para entrega</button>
-      <button class="btn-etapa ${p.etapa === 'entregue' ? 'atual' : ''}" data-etapa="entregue" data-pedido="${p.id}">Entregue</button>
+      <button class="btn-etapa ${p.etapa === 'saiu' ? 'atual' : ''}" data-etapa="saiu" data-pedido="${p.id}">${isRetirada ? 'Pronto para retirada' : 'Saiu para entrega'}</button>
+      <button class="btn-etapa ${p.etapa === 'entregue' ? 'atual' : ''}" data-etapa="entregue" data-pedido="${p.id}">${isRetirada ? 'Retirado' : 'Entregue'}</button>
     </div>` : ''}
     <div class="pedido-acoes">
       ${p.status === 'new' ? `<button class="btn-recusar" data-recusar="${p.id}">✕ Recusar pedido</button><button class="btn-aceitar" data-aceitar="${p.id}">✓ Aceitar pedido</button>` : ''}
-      ${p.status === 'accepted' ? `<button class="btn-entregue" data-entregar="${p.id}">Marcar entregue</button><a class="btn-whats" href="${linkWhats}" target="_blank" rel="noopener">Enviar pro WhatsApp</a>` : ''}
+      ${p.status === 'accepted' ? `<button class="btn-entregue" data-entregar="${p.id}">${isRetirada ? 'Marcar retirado' : 'Marcar entregue'}</button><a class="btn-whats" href="${linkWhats}" target="_blank" rel="noopener">Enviar pro WhatsApp</a>` : ''}
       ${p.status === 'delivered' ? `<a class="btn-whats" href="${linkWhats}" target="_blank" rel="noopener">Enviar pro WhatsApp</a>` : ''}
     </div>
     <div class="pedido-acoes-sec">
@@ -562,7 +565,7 @@ async function carregarPedidos() {
       const p = data.orders.find((x) => x.id === maxId);
       window._alertaPedidoId = p.id;
       $('#alertaTxt').textContent = `Pedido #${p.dailyNumber} — ${p.customer.name} · ${BRL(p.total)}.`;
-      $('#alertaDetalhes').innerHTML = `${p.items.map((i) => `${i.qty}x ${i.name} — ${BRL(i.price * i.qty)}`).join('<br>')}<br>${p.customer.address} · ${PAG_TXT[p.paymentMethod] || p.paymentMethod}`;
+      $('#alertaDetalhes').innerHTML = `${p.items.map((i) => `${i.qty}x ${i.name} — ${BRL(i.price * i.qty)}`).join('<br>')}<br>${p.fulfillment === 'retirada' ? 'Retirada no local' : p.customer.address} · ${PAG_TXT[p.paymentMethod] || p.paymentMethod}`;
       $('#alertaNovo').classList.remove('hidden');
       tocarAlerta();
     }
@@ -584,8 +587,8 @@ function renderPedidosParaEntrega() {
   if (!el) return;
   const pedidos = window._pedidos;
   if (!pedidos) { el.innerHTML = '<p>Carregando pedidos para entrega…</p>'; return; }
-  const aguardando = pedidos.filter((p) => p.status === 'accepted' && (!p.deliveryStatus || ['none', 'offered', 'refused'].includes(p.deliveryStatus)));
-  const emEntrega = pedidos.filter((p) => p.status === 'accepted' && p.deliveryStatus === 'accepted');
+  const aguardando = pedidos.filter((p) => p.status === 'accepted' && p.fulfillment !== 'retirada' && (!p.deliveryStatus || ['none', 'offered', 'refused'].includes(p.deliveryStatus)));
+  const emEntrega = pedidos.filter((p) => p.status === 'accepted' && p.fulfillment !== 'retirada' && p.deliveryStatus === 'accepted');
   let html = '';
   if (aguardando.length) html += `<h3 class="secao-titulo vermelho">AGUARDANDO ENTREGADOR (${aguardando.length})</h3>` + aguardando.map(pedidoHTML).join('');
   if (emEntrega.length) html += `<h3 class="secao-titulo">EM ENTREGA AGORA (${emEntrega.length})</h3>` + emEntrega.map(pedidoHTML).join('');

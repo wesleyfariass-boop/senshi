@@ -9,6 +9,7 @@ let MENU = [];
 let STORE = null;
 let cart = {}; // id -> qty
 let payment = null;
+let fulfillment = 'entrega';
 let categoriaAtiva = 'Todos';
 let pedidoAcompanhado = null;
 let timerAcompanhamento = null;
@@ -20,10 +21,23 @@ const ETAPAS = [
   { id: 'entregue', nome: 'Entregue' },
 ];
 
+/* Na retirada as etapas são as mesmas, só muda o nome: "saiu" é o pedido
+   pronto para buscar, e "entregue" é o pedido retirado. */
+function etapasPara(ful) {
+  if (ful === 'retirada') return [
+    { id: 'recebido', nome: 'Recebido' },
+    { id: 'preparacao', nome: 'Em preparação' },
+    { id: 'saiu', nome: 'Pronto para retirada' },
+    { id: 'entregue', nome: 'Retirado' },
+  ];
+  return ETAPAS;
+}
+
 /* Acompanhamento do pedido: 4 etapas, a atual marcada, atualizando sozinha. */
-function etapasHTML(etapaAtual) {
-  const idx = Math.max(0, ETAPAS.findIndex((e) => e.id === etapaAtual));
-  return `<div class="etapas">` + ETAPAS.map((e, i) => {
+function etapasHTML(etapaAtual, ful) {
+  const etapas = etapasPara(ful);
+  const idx = Math.max(0, etapas.findIndex((e) => e.id === etapaAtual));
+  return `<div class="etapas">` + etapas.map((e, i) => {
     const cls = i < idx ? 'feita' : i === idx ? 'atual' : 'futura';
     return `<div class="etapa ${cls}"><span class="etapa-bola">${i < idx ? '✓' : i + 1}</span><span class="etapa-nome">${e.nome}</span></div>`;
   }).join('') + `</div>`;
@@ -54,7 +68,7 @@ async function atualizarAcompanhamento() {
         taxaHtml = `<div class="taxa-entrega aviso"><b>Taxa de entrega: ${BRL(d.deliveryFee)}</b><p>O entregador ainda não cadastrou a chave Pix. Avise o SENSHI.</p></div>`;
       }
     }
-    if (el) el.innerHTML = `<p><b>Pedido #${d.dailyNumber}</b> · Total: ${d.totalFormatted}</p>` + etapasHTML(d.etapa) + chegou + loc + taxaHtml;
+    if (el) el.innerHTML = `<p><b>Pedido #${d.dailyNumber}</b> · Total: ${d.totalFormatted}${d.fulfillment === 'retirada' ? ' · Retirada no local' : ''}</p>` + etapasHTML(d.etapa, d.fulfillment) + chegou + loc + taxaHtml;
     if (d.deliveryFee != null && d.deliveryFee > 0 && !d.deliveryFeePaid && d.courierPixKey) {
       carregarQrTaxa(pedidoAcompanhado);
     }
@@ -133,7 +147,9 @@ const DADOS_KEY = 'senshi-cliente-v1';
 function salvarDadosCliente() {
   try {
     localStorage.setItem(DADOS_KEY, JSON.stringify({
-      name: $('#nome').value, phone: $('#fone').value, address: $('#endereco').value,
+      name: $('#nome').value, phone: $('#fone').value,
+      // Na retirada não há endereço — não apaga o endereço salvo da entrega.
+      address: fulfillment === 'entrega' ? $('#endereco').value : (JSON.parse(localStorage.getItem(DADOS_KEY) || 'null') || {}).address || '',
     }));
   } catch { /* sem armazenamento: segue sem salvar */ }
 }
@@ -267,7 +283,7 @@ function renderCarrinho() {
   }).join('');
   $('#resumoCarrinho').innerHTML = n === 0
     ? '<p>Seu carrinho está vazio.</p>'
-    : `${linhas}<p><b>Total: ${BRL(total)}</b> · Taxa de entrega: a combinar</p>`;
+    : `${linhas}<p><b>Total: ${BRL(total)}</b> · ${fulfillment === 'retirada' ? 'Retirada no local — sem taxa de entrega' : 'Taxa de entrega: a combinar'}</p>`;
   atualizarFinalizar();
 }
 
@@ -289,6 +305,17 @@ document.querySelectorAll('#pagamentos button').forEach((b) => {
   };
 });
 
+/* Entrega ou retirada: na retirada some o endereço e o pedido vai sem taxa. */
+document.querySelectorAll('#entregaRetirada button').forEach((b) => {
+  b.onclick = () => {
+    fulfillment = b.dataset.ful;
+    document.querySelectorAll('#entregaRetirada button').forEach((x) => x.classList.toggle('sel', x === b));
+    $('#enderecoBox').classList.toggle('hidden', fulfillment === 'retirada');
+    $('#retiradaInfo').classList.toggle('hidden', fulfillment === 'entrega');
+    renderCarrinho();
+  };
+});
+
 $('#copiarPixTopo').onclick = () => copiar(STORE.pixKey).then(() => { $('#copiarPixTopo').textContent = 'Copiado!'; });
 $('#copiarPixCheckout').onclick = () => copiar(STORE.pixKey).then(() => { $('#copiarPixCheckout').textContent = 'Copiado!'; });
 $('#apagarDados').onclick = () => { localStorage.removeItem(DADOS_KEY); location.reload(); };
@@ -298,8 +325,10 @@ $('#btnFinalizar').onclick = async () => {
   const erro = $('#erroCheckout');
   erro.innerHTML = '';
   const customer = { name: $('#nome').value.trim(), phone: $('#fone').value.trim(), address: $('#endereco').value.trim() };
-  if (!customer.name || !customer.phone || !customer.address) {
-    erro.innerHTML = '<div class="erro">Preencha nome, WhatsApp e endereço.</div>';
+  if (!customer.name || !customer.phone || (fulfillment === 'entrega' && !customer.address)) {
+    erro.innerHTML = fulfillment === 'retirada'
+      ? '<div class="erro">Preencha nome e WhatsApp.</div>'
+      : '<div class="erro">Preencha nome, WhatsApp e endereço.</div>';
     return;
   }
   if (!Object.keys(cart).length) {
@@ -317,6 +346,7 @@ $('#btnFinalizar').onclick = async () => {
         customer,
         items: Object.entries(cart).map(([id, qty]) => ({ id, qty })),
         paymentMethod: payment,
+        fulfillment,
         pixConfirmed: payment === 'pix',
         changeFor: payment === 'dinheiro' && $('#troco').value ? Number($('#troco').value) : null,
       }),
@@ -327,19 +357,21 @@ $('#btnFinalizar').onclick = async () => {
     $('#checkout').classList.add('hidden');
     $('#sucesso').classList.remove('hidden');
     $('#numPedido').textContent = `#${data.dailyNumber}`;
-    $('#txtSucesso').textContent = `Total: ${data.totalFormatted} · Pagamento: ${payment === 'pix' ? 'Pix' : payment}. Seu pedido já está no ADM do SENSHI.`;
+    $('#txtSucesso').textContent = fulfillment === 'retirada'
+      ? `Total: ${data.totalFormatted} · Pagamento: ${payment === 'pix' ? 'Pix' : payment}. Retire seu pedido no SENSHI, em Pindorama.`
+      : `Total: ${data.totalFormatted} · Pagamento: ${payment === 'pix' ? 'Pix' : payment}. Seu pedido já está no ADM do SENSHI.`;
     const linkPedido = `${location.origin}/?pedido=${data.id}`;
     $('#linkPedido').href = linkPedido;
     $('#linkPedido').textContent = linkPedido;
     $('#linhaLinkPedido').classList.remove('hidden');
     iniciarAcompanhamento(data.id);
     const texto = encodeURIComponent(
-      `🍣 *NOVO PEDIDO — SENSHI*\nPedido nº ${data.dailyNumber}\n\n` +
+      `🍣 *NOVO PEDIDO — SENSHI*\nPedido nº ${data.dailyNumber}${fulfillment === 'retirada' ? ' — RETIRADA NO LOCAL' : ''}\n\n` +
       Object.entries(cart).map(([id, q]) => {
         const m = MENU.find((x) => x.id === id);
         return m ? `• ${q}x ${m.name} — ${BRL(precoItem(m) * q)}` : '';
       }).join('\n') +
-      `\n\n*Total: ${data.totalFormatted}*\n\n*Nome:* ${customer.name}\n*WhatsApp:* ${customer.phone}\n*Endereço:* ${customer.address}\n*Pagamento:* ${payment}`
+      `\n\n*Total: ${data.totalFormatted}*\n\n*Nome:* ${customer.name}\n*WhatsApp:* ${customer.phone}\n${fulfillment === 'retirada' ? '*Retirada no local*\n' : `*Endereço:* ${customer.address}\n`}*Pagamento:* ${payment}`
     );
     $('#btnWhatsSucesso').href = `https://wa.me/${STORE.whatsapp}?text=${texto}`;
     cart = {};

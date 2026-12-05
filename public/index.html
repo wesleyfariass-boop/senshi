@@ -4,13 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>SENSHI — Pedidos | Sushi delivery em Pindorama, Coruripe – AL</title>
-<meta name="description" content="SENSHI — sushi delivery em Pindorama, Coruripe – AL. Peça pelo site: combos, temakis, sushis e rolls. Pix, dinheiro ou cartão na entrega.">
+<meta name="description" content="SENSHI — sushi delivery e retirada em Pindorama, Coruripe – AL. Peça pelo site: combos, temakis, sushis e rolls. Pix, dinheiro ou cartão.">
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
 <header class="topo">
   <h1>SENSHI</h1>
-  <p>Sushi delivery · Pindorama, Coruripe – AL · Só delivery</p>
+  <p>Sushi delivery e retirada · Pindorama, Coruripe – AL</p>
   <div><span id="status" class="status">Carregando…</span></div>
   <div class="pixline">Pix: <b id="pixTopo">—</b> <button id="copiarPixTopo" class="btn pequeno" type="button">Copiar Pix</button></div>
   <div class="pixline"><a id="linkWhats" href="#" target="_blank" rel="noopener">WhatsApp do SENSHI</a></div>
@@ -28,8 +28,18 @@
     <input id="nome" placeholder="Ex.: Wesley" autocomplete="name">
     <label>WhatsApp</label>
     <input id="fone" placeholder="Ex.: 82 99111-6249" inputmode="tel" autocomplete="tel">
-    <label>Endereço de entrega</label>
-    <input id="endereco" placeholder="Rua, número, bairro, referência" autocomplete="street-address">
+    <label>Como você quer receber?</label>
+    <div class="pagamento" id="entregaRetirada">
+      <button type="button" data-ful="entrega" class="sel">🛵 Entrega</button>
+      <button type="button" data-ful="retirada">🏃 Retirada no local</button>
+    </div>
+    <div id="retiradaInfo" class="hidden">
+      <div class="aviso"><b>Retirada no local:</b> você busca o pedido no SENSHI, em Pindorama. Sem taxa de entrega e sem precisar de endereço.</div>
+    </div>
+    <div id="enderecoBox">
+      <label>Endereço de entrega</label>
+      <input id="endereco" placeholder="Rua, número, bairro, referência" autocomplete="street-address">
+    </div>
     <p id="dadosSalvos" class="hidden" style="font-size:12px;color:#6b5a4a">Dados preenchidos do seu último pedido neste aparelho. <button type="button" id="apagarDados" style="background:none;border:none;color:#c62828;text-decoration:underline">Apagar dados salvos</button></p>
 
     <label>Forma de pagamento</label>
