@@ -335,6 +335,12 @@ body.entregas .oferta-card.nova { animation: oferta-pulso 1.2s ease-in-out infin
 .loc-msg a { color: #d92323; }
 
 /* ===== Cadastro do entregador (/entregas) ===== */
+body.entregas .minhas-corridas { background: #fffdf8; border: 1px solid #e3ddd0; border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; }
+body.entregas .minhas-corridas h3 { margin: 0 0 10px; font-size: 16px; }
+body.entregas .minhas-corridas-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+body.entregas .minhas-corridas-grade div { background: #efe9dd; border-radius: 10px; padding: 10px; text-align: center; }
+body.entregas .minhas-corridas-grade b { display: block; font-size: 18px; }
+body.entregas .minhas-corridas-grade span { font-size: 12px; color: #6f6a5e; }
 body.entregas .link-depois { display: block; margin: 12px auto 0; background: none; border: none; color: #6f6a5e; font-size: 13px; text-decoration: underline; cursor: pointer; }
 body.entregas .foto-cadastro { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
 body.entregas .foto-preview { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; border: 2px solid #e3ddd0; flex-shrink: 0; }
@@ -349,13 +355,26 @@ body.entregas .entrega-telefone a { color: #1c1a17; text-decoration: none; }
 body.entregas .entrega-btn-ligar { display: flex; align-items: center; justify-content: center; background: #2fbf71; border: 2px solid #2fbf71; color: #fff; border-radius: 10px; padding: 11px 8px; font-weight: 800; font-size: 14px; text-decoration: none; }
 
 /* ===== Lista de entregadores no ADM ===== */
-body.adm .entregador-linha { display: flex; align-items: center; gap: 10px; background: #fffdf8; border: 1px solid #e3ddd0; border-radius: 14px; padding: 10px; margin-top: 8px; }
-body.adm .entregador-linha.inativo { opacity: 0.6; }
+body.adm .entregador-card { background: #fffdf8; border: 1px solid #e3ddd0; border-radius: 14px; padding: 10px; margin-top: 8px; }
+body.adm .entregador-card.inativo { opacity: 0.6; }
+body.adm .entregador-linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; cursor: pointer; }
+body.adm .entregador-ver-perfil { color: #d92323; font-weight: 800; }
+body.adm .entregador-perfil { border-top: 1px solid #e3ddd0; margin-top: 10px; padding-top: 10px; }
+body.adm .perfil-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+body.adm .perfil-stats div { background: #efe9dd; border-radius: 10px; padding: 10px; text-align: center; }
+body.adm .perfil-stats b { display: block; font-size: 18px; }
+body.adm .perfil-stats span { font-size: 12px; color: #6f6a5e; }
+body.adm .perfil-ultimo-visto { font-size: 13px; color: #6f6a5e; margin-bottom: 10px; }
+body.adm .perfil-corrida { background: #efe9dd; border-radius: 10px; padding: 10px; font-size: 13px; margin-bottom: 10px; }
+body.adm .perfil-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+body.adm .perfil-acoes a { text-decoration: none; }
 body.adm .entregador-foto { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; border: 2px solid #e3ddd0; flex-shrink: 0; }
 body.adm .entregador-foto.sem-foto { display: flex; align-items: center; justify-content: center; background: #2fbf71; color: #fff; font-weight: 900; font-size: 20px; }
 body.adm .entregador-dados { flex: 1; min-width: 0; }
 body.adm .entregador-dados b { display: block; }
 body.adm .entregador-dados span { display: block; font-size: 13px; color: #6f6a5e; }
+body.adm .entregador-dados .entregador-online { color: #2fbf71; font-weight: 800; }
+body.adm .entregador-dados .entregador-offline { color: #8a8578; }
 body.adm .pedido-entregador { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #6f6a5e; margin-top: 10px; }
 body.adm .pedido-entregador .entregador-foto { width: 32px; height: 32px; }
 body.adm .pedido-entregador b { color: #1c1a17; }

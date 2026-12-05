@@ -450,7 +450,26 @@ async function responderOferta(id, acao, btn) {
   }
 }
 
+/* Minhas corridas: quantas corridas o entregador já fez (hoje e no total)
+   e quanto já ganhou com as taxas das corridas finalizadas.
+   Só aparece para conta cadastrada — no código compartilhado não dá
+   para saber quem é o entregador. */
+async function carregarStats() {
+  const secao = $('#secaoMinhasCorridas');
+  if (!secao) return;
+  if (!MEU_CADASTRO) { secao.classList.add('hidden'); return; }
+  try {
+    const d = await api('/api/delivery/stats');
+    $('#statCorridasHoje').textContent = String(d.corridasHoje || 0);
+    $('#statGanhosHoje').textContent = BRL(d.ganhosHoje || 0);
+    $('#statCorridasTotal').textContent = String(d.corridasTotal || 0);
+    $('#statGanhosTotal').textContent = BRL(d.ganhosTotal || 0);
+    secao.classList.remove('hidden');
+  } catch { /* stats não podem bloquear as entregas */ }
+}
+
 async function carregarPedidos() {
+  carregarStats();
   try {
     const d = await api('/api/delivery/orders');
     const lista = d.orders || [];

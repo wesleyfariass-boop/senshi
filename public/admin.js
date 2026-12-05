@@ -949,29 +949,136 @@ async function carregarConfig() {
 }
 
 /* ===== Entregadores cadastrados (Configurações → App do entregador) ===== */
+let timerEntregadores = null;
+let perfisAbertos = new Set(); // ids de entregadores com o perfil aberto no ADM
+let perfisCache = {}; // id -> { corridaAtual } (buscado ao abrir o perfil)
+let ultimaListaEntregadores = [];
+
+/* "Online agora" ou "Offline · visto às HH:MM" (ou a data, se não foi hoje). */
+function ultimoVistoTxt(c) {
+  if (c.online) return '● Online agora';
+  if (!c.lastSeen) return '○ Offline';
+  const d = new Date(c.lastSeen);
+  const hora = d.toLocaleTimeString('pt-BR', { timeZone: 'America/Maceio', hour: '2-digit', minute: '2-digit' });
+  const dia = d.toLocaleDateString('en-CA', { timeZone: 'America/Maceio' });
+  if (dia === hojeISO()) return `○ Offline · visto às ${hora}`;
+  return `○ Offline · visto em ${d.toLocaleDateString('pt-BR', { timeZone: 'America/Maceio' })} às ${hora}`;
+}
+
+/* Desenha o perfil completo dentro do cartão do entregador. */
+function renderPerfilDiv(id) {
+  const div = document.getElementById(`perfil-${id}`);
+  if (!div) return;
+  const c = ultimaListaEntregadores.find((x) => x.id === id);
+  if (!c) { div.innerHTML = '<p>Entregador não encontrado.</p>'; return; }
+  const corrida = perfisCache[id] ? perfisCache[id].corridaAtual : null;
+  const etapaTxt = { recebido: 'Recebido', preparacao: 'Em preparação', saiu: 'Saiu para entrega', entregue: 'Entregue' };
+  const foneDig = String(c.phone || '').replace(/\D/g, '');
+  div.innerHTML = `
+    <div class="perfil-stats">
+      <div><b>${c.corridasHoje ?? 0}</b><span>corridas hoje</span></div>
+      <div><b>${BRL(c.ganhosHoje ?? 0)}</b><span>ganho hoje</span></div>
+      <div><b>${c.corridasTotal ?? 0}</b><span>corridas no total</span></div>
+      <div><b>${BRL(c.ganhosTotal ?? 0)}</b><span>ganho no total</span></div>
+    </div>
+    <div class="perfil-ultimo-visto">${esc(ultimoVistoTxt(c))}</div>
+    ${corrida ? `<div class="perfil-corrida"><b>Corrida atual: Pedido #${corrida.dailyNumber}</b><br>
+      ${esc(corrida.customer.name)} — ${esc(corrida.customer.address)}<br>
+      Etapa: <b>${etapaTxt[corrida.etapa] || corrida.etapa}</b> · Taxa: <b>${BRL(corrida.deliveryFee || 0)}</b> · Total do pedido: ${BRL(corrida.total)}
+      ${corrida.courierArrived ? '<br>🛵 Chegou no endereço' : ''}</div>`
+    : '<div class="perfil-corrida">Sem corrida no momento.</div>'}
+    <div class="perfil-acoes">
+      <a class="btn verde" href="tel:+55${foneDig}">📞 Ligar</a>
+      <a class="btn" href="https://wa.me/55${foneDig}" target="_blank" rel="noopener">WhatsApp</a>
+      <button class="btn pequeno" type="button" data-copiar-pix="${esc(c.pixKey || '')}">Copiar Pix</button>
+    </div>`;
+  div.querySelectorAll('[data-copiar-pix]').forEach((b) => {
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      const chave = b.dataset.copiarPix;
+      let copiado = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(chave);
+          copiado = true;
+        }
+      } catch { /* sem cópia automática */ }
+      b.textContent = copiado ? 'Pix copiado!' : 'Selecione o Pix acima e copie';
+      setTimeout(() => { b.textContent = 'Copiar Pix'; }, 2000);
+    };
+  });
+}
+
+/* Abre/fecha o perfil de um entregador (busca a corrida atual ao abrir). */
+async function alternarPerfil(id) {
+  const div = document.getElementById(`perfil-${id}`);
+  if (!div) return;
+  if (perfisAbertos.has(id)) {
+    perfisAbertos.delete(id);
+    div.classList.add('hidden');
+    div.innerHTML = '';
+  } else {
+    perfisAbertos.add(id);
+    div.classList.remove('hidden');
+    div.innerHTML = '<p>Carregando perfil…</p>';
+    try {
+      const perfil = await api(`/api/admin/couriers/${id}`);
+      perfisCache[id] = { corridaAtual: perfil.corridaAtual || null };
+    } catch (e) { /* sem corrida atual, mostra o resto do perfil */ }
+    renderPerfilDiv(id);
+  }
+  const hint = document.getElementById(`ver-perfil-${id}`);
+  if (hint) hint.textContent = perfisAbertos.has(id) ? 'Fechar perfil ▴' : 'Ver perfil ▾';
+}
+
 async function carregarEntregadores() {
   const el = $('#listaEntregadores');
   if (!el) return;
+  // Atualiza a lista (e a contagem de logados) enquanto a aba Config está aberta.
+  clearInterval(timerEntregadores);
+  timerEntregadores = setInterval(() => {
+    const aba = document.getElementById('aba-config');
+    if (aba && !aba.classList.contains('hidden')) carregarEntregadores();
+    else clearInterval(timerEntregadores);
+  }, 30000);
   try {
     const lista = await api('/api/admin/couriers');
+    ultimaListaEntregadores = lista;
+    const logados = lista.filter((c) => c.online);
+    const elOnline = $('#entregadoresOnline');
+    if (elOnline) elOnline.textContent = String(logados.length);
     el.innerHTML = lista.length ? lista.map((c) => `
-      <div class="entregador-linha ${c.active ? '' : 'inativo'}">
-        ${c.photo ? `<img class="entregador-foto" src="${c.photo}" alt="Foto de ${esc(c.name)}">` : `<span class="entregador-foto sem-foto">${esc((c.name || '?')[0].toUpperCase())}</span>`}
-        <div class="entregador-dados">
-          <b>${esc(c.name)}</b>
-          <span>${esc(fmtFone(c.phone))}</span>
-          <span>Pix: ${esc(c.pixKey || '—')}</span>
-          ${c.active ? '' : '<span class="recusada">Desativado</span>'}
+      <div class="entregador-card ${c.active ? '' : 'inativo'}">
+        <div class="entregador-linha" data-abrir-perfil="${c.id}">
+          ${c.photo ? `<img class="entregador-foto" src="${c.photo}" alt="Foto de ${esc(c.name)}">` : `<span class="entregador-foto sem-foto">${esc((c.name || '?')[0].toUpperCase())}</span>`}
+          <div class="entregador-dados">
+            <b>${esc(c.name)}</b>
+            <span>${esc(fmtFone(c.phone))}</span>
+            <span>Pix: ${esc(c.pixKey || '—')}</span>
+            ${c.online ? '<span class="entregador-online">● Online agora</span>' : '<span class="entregador-offline">○ Offline</span>'}
+            ${c.active ? '' : '<span class="recusada">Desativado</span>'}
+            <span class="entregador-ver-perfil" id="ver-perfil-${c.id}">${perfisAbertos.has(c.id) ? 'Fechar perfil ▴' : 'Ver perfil ▾'}</span>
+          </div>
+          <button class="btn pequeno" type="button" data-entregador-ativo="${c.id}" data-ativo="${c.active ? '0' : '1'}">${c.active ? 'Desativar' : 'Reativar'}</button>
         </div>
-        <button class="btn pequeno" type="button" data-entregador-ativo="${c.id}" data-ativo="${c.active ? '0' : '1'}">${c.active ? 'Desativar' : 'Reativar'}</button>
+        <div class="entregador-perfil hidden" id="perfil-${c.id}"></div>
       </div>`).join('') : '<p>Nenhum entregador cadastrado ainda.</p>';
+    el.querySelectorAll('[data-abrir-perfil]').forEach((linha) => {
+      linha.addEventListener('click', () => alternarPerfil(Number(linha.dataset.abrirPerfil)));
+    });
     el.querySelectorAll('[data-entregador-ativo]').forEach((b) => {
-      b.onclick = async () => {
+      b.addEventListener('click', async (e) => {
+        e.stopPropagation();
         try {
           await api(`/api/admin/couriers/${b.dataset.entregadorAtivo}`, { method: 'PATCH', body: JSON.stringify({ active: b.dataset.ativo === '1' }) });
           carregarEntregadores();
-        } catch (e) { alert(e.message); }
-      };
+        } catch (err) { alert(err.message); }
+      });
+    });
+    // A atualização automática não fecha os perfis que já estavam abertos.
+    perfisAbertos.forEach((id) => {
+      const div = document.getElementById(`perfil-${id}`);
+      if (div) { div.classList.remove('hidden'); renderPerfilDiv(id); }
     });
   } catch (e) { el.innerHTML = `<div class="erro">${e.message}</div>`; }
 }
