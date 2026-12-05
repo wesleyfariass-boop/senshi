@@ -261,7 +261,7 @@ async function carregarCardapio() {
           <label>Preço (R$)</label><input type="number" step="0.01" value="${m.price}" data-preco="${m.id}">
           <label>Descrição</label><input value="${m.description || ''}" data-desc="${m.id}">
         </div>
-        <div>
+        <div class="acoes">
           <button class="btn pequeno" data-salvar-item="${m.id}">Salvar</button>
           <button class="btn pequeno" data-esgotado="${m.id}">${m.available ? 'Esgotar' : 'Voltar'}</button>
           <button class="btn pequeno vermelho" data-excluir="${m.id}">Excluir</button>

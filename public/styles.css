@@ -97,6 +97,13 @@ body.adm .btn.verde { background: #2fbf71; }
 body.adm .btn.vermelho { background: #d92323; }
 body.adm input, body.adm select, body.adm textarea { border-color: #e3ddd0; border-radius: 12px; background: #fffdf8; }
 body.adm .item { background: #fffdf8; border-color: #e3ddd0; }
+/* Cardápio do ADM: cartão empilhado, largura cheia — a descrição não pode ficar numa coluna fina */
+body.adm #listaCardapio .item { flex-direction: column; align-items: stretch; }
+body.adm #listaCardapio .item img { width: 100%; height: 170px; }
+body.adm #listaCardapio .item .info { width: 100%; }
+body.adm #listaCardapio .item .desc { white-space: normal; }
+body.adm #listaCardapio .item .acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+body.adm #listaCardapio .item .acoes .btn { flex: 1 1 auto; margin: 0; white-space: nowrap; }
 body.adm .kpi { background: #fffdf8; border-color: #e3ddd0; }
 body.adm .kpi span { color: #6f6a5e; }
 body.adm h2.titulo-secao { font-size: 22px; font-weight: 900; margin: 0 0 10px; color: #1c1a17; }
