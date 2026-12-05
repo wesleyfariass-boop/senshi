@@ -128,7 +128,63 @@ async function getSettings() {
     site_url: s.site_url || '',
     store_open: s.store_open || 'auto',
     hours: s.hours || defaultHours(),
+    alert_sound: s.alert_sound || 'bip-duplo',
+    alert_sound_on: s.alert_sound_on !== false,
   };
+}
+
+/* Sons de alerta válidos (mesma lista do ADM). */
+const SONS_ALERTA_VALIDOS = ['bip-duplo', 'apito', 'sino', 'bip-longo', 'toque-curto'];
+
+/* Promoções: preço final de um item com a promoção aplicada. */
+function precoComPromo(precoBase, promo) {
+  if (!promo) return Math.round(Number(precoBase) * 100) / 100;
+  // Aceita os dois formatos: linha do banco (snake_case) e promoOut (camelCase).
+  const promoPrice = promo.promo_price != null ? promo.promo_price : promo.promoPrice;
+  const discountPct = promo.discount_pct != null ? promo.discount_pct : promo.discountPct;
+  if (promoPrice != null) return Math.round(Number(promoPrice) * 100) / 100;
+  if (discountPct != null) {
+    return Math.max(0, Math.round(Number(precoBase) * (1 - Number(discountPct) / 100) * 100) / 100);
+  }
+  return Math.round(Number(precoBase) * 100) / 100;
+}
+
+/* Promoção vale hoje? Ativa + dentro do período (data vazia = sem limite). */
+function promoValeHoje(p, hoje) {
+  if (!p || p.active !== true) return false;
+  const inicio = p.starts_on ? String(p.starts_on).slice(0, 10) : null;
+  const fim = p.ends_on ? String(p.ends_on).slice(0, 10) : null;
+  if (inicio && inicio > hoje) return false;
+  if (fim && fim < hoje) return false;
+  return true;
+}
+
+/* Todas as promoções válidas hoje, no formato de saída da API. */
+function promoOut(r) {
+  return {
+    id: r.id, name: r.name, menuItemId: r.menu_item_id,
+    promoPrice: r.promo_price != null ? Number(r.promo_price) : null,
+    discountPct: r.discount_pct != null ? Number(r.discount_pct) : null,
+    startsOn: r.starts_on ? String(r.starts_on).slice(0, 10) : null,
+    endsOn: r.ends_on ? String(r.ends_on).slice(0, 10) : null,
+    active: r.active, createdAt: r.created_at,
+  };
+}
+
+async function promocoesDeHoje(hoje) {
+  const { rows } = await pool.query('SELECT * FROM promotions WHERE active = TRUE');
+  return rows.filter((p) => promoValeHoje(p, hoje)).map(promoOut);
+}
+
+/* Melhor (menor preço final) promoção válida hoje para um item, ou null. */
+function melhorPromo(itemId, promos, precoBase) {
+  let melhor = null;
+  for (const p of promos) {
+    if (p.menuItemId !== itemId) continue;
+    const preco = precoComPromo(precoBase, p);
+    if (!melhor || preco < melhor.preco) melhor = { promo: p, preco };
+  }
+  return melhor;
 }
 
 function requireAdmin(req, res, next) {
@@ -156,6 +212,8 @@ async function initDb() {
       store_open TEXT NOT NULL DEFAULT 'auto',
       hours JSONB NOT NULL DEFAULT '[]'::jsonb,
       admin_password_hash TEXT NOT NULL,
+      alert_sound TEXT NOT NULL DEFAULT 'bip-duplo',
+      alert_sound_on BOOLEAN NOT NULL DEFAULT TRUE,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE TABLE IF NOT EXISTS menu_items (
@@ -168,7 +226,8 @@ async function initDb() {
       image TEXT NOT NULL DEFAULT '',
       badge TEXT,
       sort_order INTEGER NOT NULL DEFAULT 0,
-      available BOOLEAN NOT NULL DEFAULT TRUE
+      available BOOLEAN NOT NULL DEFAULT TRUE,
+      featured BOOLEAN NOT NULL DEFAULT FALSE
     );
     CREATE TABLE IF NOT EXISTS orders (
       id SERIAL PRIMARY KEY,
@@ -185,10 +244,23 @@ async function initDb() {
       total NUMERIC(10,2) NOT NULL,
       status TEXT NOT NULL DEFAULT 'new',
       payment_status TEXT NOT NULL DEFAULT 'pending',
+      etapa TEXT NOT NULL DEFAULT 'recebido',
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS idx_orders_date ON orders (order_date, daily_number);
     CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status);
+    CREATE TABLE IF NOT EXISTS promotions (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      menu_item_id TEXT NOT NULL REFERENCES menu_items(id) ON DELETE CASCADE,
+      promo_price NUMERIC(10,2),
+      discount_pct NUMERIC(5,2),
+      starts_on DATE,
+      ends_on DATE,
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_promotions_item ON promotions (menu_item_id);
     CREATE TABLE IF NOT EXISTS daily_reports (
       id SERIAL PRIMARY KEY,
       report_date DATE NOT NULL UNIQUE,
@@ -199,6 +271,14 @@ async function initDb() {
       orders JSONB NOT NULL DEFAULT '[]'::jsonb,
       saved_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+  `);
+
+  // Colunas novas em bancos já existentes (a tabela settings/menu_items já existe na Railway).
+  await pool.query(`
+    ALTER TABLE settings ADD COLUMN IF NOT EXISTS alert_sound TEXT NOT NULL DEFAULT 'bip-duplo';
+    ALTER TABLE settings ADD COLUMN IF NOT EXISTS alert_sound_on BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS featured BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS etapa TEXT NOT NULL DEFAULT 'recebido';
   `);
 
   // Seed das configurações (só na primeira vez).
@@ -255,9 +335,18 @@ app.get('/api/public/store', asyncHandler(async (req, res) => {
 
 app.get('/api/public/menu', asyncHandler(async (req, res) => {
   const { rows } = await pool.query(
-    'SELECT id, name, description, units, price, category, image, badge, sort_order, available FROM menu_items ORDER BY sort_order'
+    'SELECT id, name, description, units, price, category, image, badge, sort_order, available, featured FROM menu_items ORDER BY sort_order'
   );
-  res.json(rows.map((r) => ({ ...r, price: Number(r.price) })));
+  const promos = await promocoesDeHoje(nowInTZ().date);
+  res.json(rows.map((r) => {
+    const preco = Number(r.price);
+    const melhor = melhorPromo(r.id, promos, preco);
+    return {
+      ...r, price: preco, featured: !!r.featured,
+      promoPrice: melhor ? melhor.preco : null,
+      promoName: melhor ? melhor.promo.name : null,
+    };
+  }));
 }));
 
 app.post('/api/public/orders', asyncHandler(async (req, res) => {
@@ -288,6 +377,7 @@ app.post('/api/public/orders', asyncHandler(async (req, res) => {
   const placeholders = ids.map((_, i) => `$${i + 1}`).join(',');
   const { rows } = await pool.query(`SELECT * FROM menu_items WHERE id IN (${placeholders})`, ids);
   const byId = new Map(rows.map((r) => [r.id, r]));
+  const promosHoje = await promocoesDeHoje(now.date);
   const orderItems = [];
   let total = 0;
   for (const it of items) {
@@ -296,9 +386,11 @@ app.post('/api/public/orders', asyncHandler(async (req, res) => {
     if (!db || !db.available) {
       return res.status(400).json({ error: `Item indisponível: ${it.id}` });
     }
-    const price = Number(db.price);
+    // Promoção ativa vale também no pedido: o preço final é o promocional.
+    const melhor = melhorPromo(db.id, promosHoje, Number(db.price));
+    const price = melhor ? melhor.preco : Number(db.price);
     total += price * qty;
-    orderItems.push({ id: db.id, name: db.name, units: db.units, price, qty });
+    orderItems.push({ id: db.id, name: db.name, units: db.units, price, qty, ...(melhor ? { promo: melhor.promo.name } : {}) });
   }
   total = Math.round(total * 100) / 100;
 
@@ -371,7 +463,7 @@ app.get('/api/admin/settings', requireAdmin, asyncHandler(async (req, res) => {
 }));
 
 app.put('/api/admin/settings', requireAdmin, asyncHandler(async (req, res) => {
-  const { whatsapp, pixKey, siteUrl, storeOpen, hours } = req.body || {};
+  const { whatsapp, pixKey, siteUrl, storeOpen, hours, alertSound, alertSoundOn } = req.body || {};
   const cur = await getSettings();
   const clean = (v, fallback) => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
   const cleanHours = Array.isArray(hours) && hours.length === 7
@@ -382,10 +474,12 @@ app.put('/api/admin/settings', requireAdmin, asyncHandler(async (req, res) => {
     }))
     : cur.hours;
   const mode = ['auto', 'open', 'closed'].includes(storeOpen) ? storeOpen : cur.store_open;
+  const som = SONS_ALERTA_VALIDOS.includes(alertSound) ? alertSound : cur.alert_sound;
+  const somOn = typeof alertSoundOn === 'boolean' ? alertSoundOn : cur.alert_sound_on;
   await pool.query(
-    `UPDATE settings SET whatsapp=$1, pix_key=$2, site_url=$3, store_open=$4, hours=$5, updated_at=now() WHERE id=1`,
+    `UPDATE settings SET whatsapp=$1, pix_key=$2, site_url=$3, store_open=$4, hours=$5, alert_sound=$6, alert_sound_on=$7, updated_at=now() WHERE id=1`,
     [clean(whatsapp, cur.whatsapp).replace(/\D/g, ''), clean(pixKey, cur.pix_key).replace(/\D/g, ''),
-     clean(siteUrl, cur.site_url), mode, JSON.stringify(cleanHours)]
+     clean(siteUrl, cur.site_url), mode, JSON.stringify(cleanHours), som, somOn]
   );
   res.json(await getSettings());
 }));
@@ -397,8 +491,27 @@ function orderOut(r) {
     paymentMethod: r.payment_method, pixConfirmed: r.pix_confirmed, changeFor: r.change_for ? Number(r.change_for) : null,
     items: r.items, subtotal: Number(r.subtotal), total: Number(r.total),
     status: r.status, paymentStatus: r.payment_status, createdAt: r.created_at,
+    etapa: r.etapa || 'recebido',
   };
 }
+
+/* Etapas do acompanhamento do pedido (cliente vê no site). */
+const ETAPAS_VALIDAS = ['recebido', 'preparacao', 'saiu', 'entregue'];
+
+/* Acompanhamento público: o cliente consulta o pedido pelo id (link do pedido). */
+app.get('/api/public/orders/:id', asyncHandler(async (req, res) => {
+  const { rows } = await pool.query(
+    'SELECT id, daily_number, order_date, total, status, etapa, created_at FROM orders WHERE id = $1',
+    [req.params.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  const r = rows[0];
+  res.json({
+    id: r.id, dailyNumber: r.daily_number, date: r.order_date,
+    total: Number(r.total), totalFormatted: BRL(Number(r.total)),
+    status: r.status, etapa: r.etapa || 'recebido', createdAt: r.created_at,
+  });
+}));
 
 app.get('/api/admin/orders', requireAdmin, asyncHandler(async (req, res) => {
   const date = req.query.date || nowInTZ().date;
@@ -409,11 +522,12 @@ app.get('/api/admin/orders', requireAdmin, asyncHandler(async (req, res) => {
 }));
 
 app.patch('/api/admin/orders/:id', requireAdmin, asyncHandler(async (req, res) => {
-  const { status, paymentStatus } = req.body || {};
+  const { status, paymentStatus, etapa } = req.body || {};
   const sets = [];
   const vals = [];
   if (['new', 'accepted', 'rejected', 'delivered'].includes(status)) { vals.push(status); sets.push(`status = $${vals.length}`); }
   if (['pending', 'paid'].includes(paymentStatus)) { vals.push(paymentStatus); sets.push(`payment_status = $${vals.length}`); }
+  if (ETAPAS_VALIDAS.includes(etapa)) { vals.push(etapa); sets.push(`etapa = $${vals.length}`); }
   if (!sets.length) return res.status(400).json({ error: 'Nada para atualizar.' });
   vals.push(req.params.id);
   const { rows } = await pool.query(
@@ -488,17 +602,19 @@ app.post('/api/admin/menu', requireAdmin, asyncHandler(async (req, res) => {
 }));
 
 app.put('/api/admin/menu/:id', requireAdmin, asyncHandler(async (req, res) => {
-  const { name, description, units, price, category, image, badge, available, sortOrder } = req.body || {};
+  const { name, description, units, price, category, image, badge, available, sortOrder, featured } = req.body || {};
   const { rows } = await pool.query(
     `UPDATE menu_items SET
        name = COALESCE($2, name), description = COALESCE($3, description),
        units = COALESCE($4, units), price = COALESCE($5, price),
        category = COALESCE($6, category), image = COALESCE($7, image),
-       badge = COALESCE($8, badge), available = COALESCE($9, available), sort_order = COALESCE($10, sort_order)
+       badge = COALESCE($8, badge), available = COALESCE($9, available), sort_order = COALESCE($10, sort_order),
+       featured = COALESCE($11, featured)
      WHERE id = $1 RETURNING *`,
     [req.params.id, name, description, units, price === undefined ? null : Number(price),
      category, image, badge === undefined ? null : (badge || null),
-     available === undefined ? null : !!available, sortOrder === undefined ? null : Number(sortOrder)]
+     available === undefined ? null : !!available, sortOrder === undefined ? null : Number(sortOrder),
+     featured === undefined ? null : !!featured]
   );
   if (!rows.length) return res.status(404).json({ error: 'Item não encontrado.' });
   res.json(rows[0]);
@@ -506,6 +622,77 @@ app.put('/api/admin/menu/:id', requireAdmin, asyncHandler(async (req, res) => {
 
 app.delete('/api/admin/menu/:id', requireAdmin, asyncHandler(async (req, res) => {
   await pool.query('DELETE FROM menu_items WHERE id = $1', [req.params.id]);
+  res.json({ ok: true });
+}));
+
+/* ------------------------------------------------------------------ */
+/* Promoções (ADM)                                                     */
+/* ------------------------------------------------------------------ */
+
+function validarPromo(body, cur) {
+  const b = { ...(cur || {}), ...(body || {}) };
+  const nome = typeof b.name === 'string' ? b.name.trim() : '';
+  if (!nome) return { erro: 'Dê um nome para a promoção.' };
+  if (!b.menuItemId && !b.menu_item_id) return { erro: 'Escolha o item ou combo da promoção.' };
+  const preco = b.promoPrice !== undefined && b.promoPrice !== null && b.promoPrice !== ''
+    ? Number(b.promoPrice) : (b.promo_price != null ? Number(b.promo_price) : null);
+  const desc = b.discountPct !== undefined && b.discountPct !== null && b.discountPct !== ''
+    ? Number(b.discountPct) : (b.discount_pct != null ? Number(b.discount_pct) : null);
+  if (preco != null && !(preco > 0)) return { erro: 'O preço promocional precisa ser maior que zero.' };
+  if (desc != null && !(desc > 0 && desc <= 100)) return { erro: 'O desconto precisa ser maior que 0% e no máximo 100%.' };
+  if (preco == null && desc == null) return { erro: 'Informe o preço promocional ou o desconto em %.' };
+  const inicio = b.startsOn || b.starts_on || null;
+  const fim = b.endsOn || b.ends_on || null;
+  if (inicio && fim && inicio > fim) return { erro: 'A data de início não pode ser depois da data de fim.' };
+  return {
+    promo: {
+      name: nome,
+      menuItemId: String(b.menuItemId || b.menu_item_id),
+      promoPrice: preco != null ? Math.round(preco * 100) / 100 : null,
+      discountPct: preco != null ? null : (desc != null ? Math.round(desc * 100) / 100 : null),
+      startsOn: inicio || null,
+      endsOn: fim || null,
+      active: b.active !== false,
+    },
+  };
+}
+
+app.get('/api/admin/promotions', requireAdmin, asyncHandler(async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM promotions ORDER BY id DESC');
+  res.json(rows.map(promoOut));
+}));
+
+app.post('/api/admin/promotions', requireAdmin, asyncHandler(async (req, res) => {
+  const { erro, promo } = validarPromo(req.body || {});
+  if (erro) return res.status(400).json({ error: erro });
+  const item = await pool.query('SELECT id FROM menu_items WHERE id = $1', [promo.menuItemId]);
+  if (!item.rows.length) return res.status(400).json({ error: 'Item não encontrado no cardápio.' });
+  const { rows } = await pool.query(
+    `INSERT INTO promotions (name, menu_item_id, promo_price, discount_pct, starts_on, ends_on, active)
+     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [promo.name, promo.menuItemId, promo.promoPrice, promo.discountPct, promo.startsOn, promo.endsOn, promo.active]
+  );
+  res.status(201).json(promoOut(rows[0]));
+}));
+
+app.put('/api/admin/promotions/:id', requireAdmin, asyncHandler(async (req, res) => {
+  const cur = await pool.query('SELECT * FROM promotions WHERE id = $1', [req.params.id]);
+  if (!cur.rows.length) return res.status(404).json({ error: 'Promoção não encontrada.' });
+  const atual = promoOut(cur.rows[0]);
+  const { erro, promo } = validarPromo(req.body || {}, atual);
+  if (erro) return res.status(400).json({ error: erro });
+  const item = await pool.query('SELECT id FROM menu_items WHERE id = $1', [promo.menuItemId]);
+  if (!item.rows.length) return res.status(400).json({ error: 'Item não encontrado no cardápio.' });
+  const { rows } = await pool.query(
+    `UPDATE promotions SET name=$2, menu_item_id=$3, promo_price=$4, discount_pct=$5,
+       starts_on=$6, ends_on=$7, active=$8 WHERE id=$1 RETURNING *`,
+    [req.params.id, promo.name, promo.menuItemId, promo.promoPrice, promo.discountPct, promo.startsOn, promo.endsOn, promo.active]
+  );
+  res.json(promoOut(rows[0]));
+}));
+
+app.delete('/api/admin/promotions/:id', requireAdmin, asyncHandler(async (req, res) => {
+  await pool.query('DELETE FROM promotions WHERE id = $1', [req.params.id]);
   res.json({ ok: true });
 }));
 
