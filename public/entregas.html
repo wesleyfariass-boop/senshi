@@ -22,15 +22,59 @@
 
 <main>
   <section class="painel" id="telaCodigo">
-    <h2 style="margin-top:0">Entrar nas entregas</h2>
-    <p style="font-size:14px;color:#6f6a5e">Digite o código do entregador que o SENSHI te passou.</p>
-    <label>Código do entregador</label>
-    <input id="codigo" type="password" placeholder="Código do entregador" autocomplete="current-password">
-    <div id="erroCodigo"></div>
-    <button id="btnEntrar" class="btn verde" style="width:100%" type="button">Entrar</button>
+    <div id="abaEntrarConta">
+      <h2 style="margin-top:0">Entrar nas entregas</h2>
+      <p style="font-size:14px;color:#6f6a5e">Entre com seu WhatsApp e sua senha de entregador.</p>
+      <label>WhatsApp</label>
+      <input id="loginFone" type="tel" placeholder="(82) 99111-1111" autocomplete="username">
+      <label>Senha</label>
+      <input id="loginSenha" type="password" placeholder="Sua senha" autocomplete="current-password">
+      <div id="erroLogin"></div>
+      <button id="btnEntrarConta" class="btn verde" style="width:100%" type="button">Entrar</button>
+      <button id="btnIrCadastro" class="link-depois" type="button">Ainda não tenho cadastro — Cadastrar</button>
+      <button id="btnIrCodigo" class="link-depois" type="button">Entrar com o código do SENSHI</button>
+    </div>
+
+    <div id="abaCadastro" class="hidden">
+      <h2 style="margin-top:0">Cadastrar entregador</h2>
+      <p style="font-size:14px;color:#6f6a5e">Cadastro simples: nome, WhatsApp, sua foto e sua chave Pix. Depois você entra com o WhatsApp e a senha.</p>
+      <label>Nome completo</label>
+      <input id="cadNome" placeholder="Seu nome completo" autocomplete="name">
+      <label>WhatsApp</label>
+      <input id="cadFone" type="tel" placeholder="(82) 99111-1111" autocomplete="tel">
+      <label>Sua foto</label>
+      <div class="foto-cadastro">
+        <img id="cadFotoPreview" class="foto-preview hidden" alt="Sua foto">
+        <label for="cadFoto" class="btn-foto">📷 Tirar foto / escolher foto</label>
+        <input id="cadFoto" type="file" accept="image/*" class="hidden-input">
+      </div>
+      <label>Chave Pix</label>
+      <input id="cadPix" placeholder="Ex.: 82991111111, CPF ou e-mail">
+      <label>Senha</label>
+      <input id="cadSenha" type="password" placeholder="Crie uma senha (mín. 4 caracteres)" autocomplete="new-password">
+      <label>Confirmar senha</label>
+      <input id="cadSenha2" type="password" placeholder="Digite a senha de novo" autocomplete="new-password">
+      <div id="erroCadastro"></div>
+      <button id="btnCadastrar" class="btn verde" style="width:100%" type="button">Cadastrar</button>
+      <button id="btnVoltarLogin" class="link-depois" type="button">Já tenho cadastro — Entrar</button>
+    </div>
+
+    <div id="abaCodigo" class="hidden">
+      <h2 style="margin-top:0">Entrar com o código</h2>
+      <p style="font-size:14px;color:#6f6a5e">Digite o código do entregador que o SENSHI te passou.</p>
+      <label>Código do entregador</label>
+      <input id="codigo" type="password" placeholder="Código do entregador" autocomplete="current-password">
+      <div id="erroCodigo"></div>
+      <button id="btnEntrar" class="btn verde" style="width:100%" type="button">Entrar</button>
+      <button id="btnVoltarLogin2" class="link-depois" type="button">Voltar</button>
+    </div>
   </section>
 
   <div id="areaEntregas" class="hidden">
+    <div id="perfilEntregador" class="perfil-entregador hidden">
+      <img id="perfilFoto" class="perfil-foto" alt="Foto do entregador">
+      <div class="perfil-dados"><b id="perfilNome"></b><span id="perfilFone"></span></div>
+    </div>
     <div class="meupix-card" id="secaoMeuPix">
       <h3>Meu Pix</h3>
       <p>Cadastre sua chave Pix uma vez. É ela que aparece pro cliente no final da corrida, pra ele pagar a entrega direto pra você.</p>
@@ -42,6 +86,15 @@
         <img id="pixQrImg" alt="QR Code do seu Pix">
         <p class="pix-chave-txt">Chave: <b id="pixChaveTxt"></b></p>
         <button id="btnCopiarPixEntrega" class="btn" type="button">Copiar código Pix</button>
+      </div>
+      <div id="secaoMinhaFoto" class="hidden">
+        <label>Sua foto</label>
+        <div class="foto-cadastro">
+          <img id="minhaFotoPreview" class="foto-preview hidden" alt="Sua foto">
+          <label for="minhaFoto" class="btn-foto">📷 Trocar foto</label>
+          <input id="minhaFoto" type="file" accept="image/*" class="hidden-input">
+        </div>
+        <div id="fotoMsg"></div>
       </div>
     </div>
 

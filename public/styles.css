@@ -333,3 +333,36 @@ body.entregas .oferta-card.nova { animation: oferta-pulso 1.2s ease-in-out infin
 /* Localização do entregador no acompanhamento do cliente */
 .loc-msg { background: #fff; border: 1px solid #eee0d0; border-radius: 10px; padding: 10px 12px; font-size: 14px; font-weight: 700; margin: 10px 0 0; }
 .loc-msg a { color: #d92323; }
+
+/* ===== Cadastro do entregador (/entregas) ===== */
+body.entregas .link-depois { display: block; margin: 12px auto 0; background: none; border: none; color: #6f6a5e; font-size: 13px; text-decoration: underline; cursor: pointer; }
+body.entregas .foto-cadastro { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+body.entregas .foto-preview { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; border: 2px solid #e3ddd0; flex-shrink: 0; }
+body.entregas .btn-foto { display: inline-block; background: #efe9dd; color: #1c1a17; border-radius: 999px; padding: 10px 16px; font-weight: 800; font-size: 14px; cursor: pointer; margin: 0; }
+body.entregas .hidden-input { display: none; }
+body.entregas .perfil-entregador { display: flex; align-items: center; gap: 10px; background: #fffdf8; border: 1px solid #e3ddd0; border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; }
+body.entregas .perfil-foto { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; border: 2px solid #e3ddd0; flex-shrink: 0; }
+body.entregas .perfil-dados b { display: block; font-size: 15px; }
+body.entregas .perfil-dados span { font-size: 13px; color: #6f6a5e; }
+body.entregas .entrega-telefone { font-size: 15px; font-weight: 700; margin-top: 6px; }
+body.entregas .entrega-telefone a { color: #1c1a17; text-decoration: none; }
+body.entregas .entrega-btn-ligar { display: flex; align-items: center; justify-content: center; background: #2fbf71; border: 2px solid #2fbf71; color: #fff; border-radius: 10px; padding: 11px 8px; font-weight: 800; font-size: 14px; text-decoration: none; }
+
+/* ===== Lista de entregadores no ADM ===== */
+body.adm .entregador-linha { display: flex; align-items: center; gap: 10px; background: #fffdf8; border: 1px solid #e3ddd0; border-radius: 14px; padding: 10px; margin-top: 8px; }
+body.adm .entregador-linha.inativo { opacity: 0.6; }
+body.adm .entregador-foto { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; border: 2px solid #e3ddd0; flex-shrink: 0; }
+body.adm .entregador-foto.sem-foto { display: flex; align-items: center; justify-content: center; background: #2fbf71; color: #fff; font-weight: 900; font-size: 20px; }
+body.adm .entregador-dados { flex: 1; min-width: 0; }
+body.adm .entregador-dados b { display: block; }
+body.adm .entregador-dados span { display: block; font-size: 13px; color: #6f6a5e; }
+body.adm .pedido-entregador { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #6f6a5e; margin-top: 10px; }
+body.adm .pedido-entregador .entregador-foto { width: 32px; height: 32px; }
+body.adm .pedido-entregador b { color: #1c1a17; }
+
+/* ===== Abrir e fechar o caixa (ADM) ===== */
+body.adm .caixa-resumo-linha { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; padding: 4px 0; }
+body.adm .caixa-resumo-linha.total { border-top: 2px solid #e3ddd0; margin-top: 6px; padding-top: 8px; font-size: 16px; }
+body.adm .caixa-resumo-linha.total b { color: #2fbf71; }
+body.adm #abrirCaixaArea input { margin-bottom: 8px; }
+body.adm #btnFecharCaixa { width: 100%; margin-top: 10px; }

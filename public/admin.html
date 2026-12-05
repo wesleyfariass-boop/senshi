@@ -114,6 +114,20 @@
 
     <section id="aba-caixa" class="hidden">
       <h2 class="titulo-secao">Caixa de hoje</h2>
+      <div class="caixa-card" id="cardCaixa">
+        <h3 style="margin-top:0">Caixa do dia</h3>
+        <div id="statusCaixa"><p>Abrindo o caixa…</p></div>
+        <div id="abrirCaixaArea">
+          <label>Valor inicial em dinheiro (troco)</label>
+          <input id="caixaInicial" type="number" min="0" step="0.01" placeholder="Ex.: 50,00">
+          <button id="btnAbrirCaixa" class="btn verde" type="button">Abrir caixa</button>
+        </div>
+        <div id="resumoCaixa"></div>
+        <button id="btnFecharCaixa" class="btn hidden" type="button">Fechar caixa</button>
+        <div id="msgCaixa"></div>
+      </div>
+      <h3>Fechamentos anteriores</h3>
+      <div id="listaFechamentos"><p>Carregando…</p></div>
       <div id="kpisCaixa"></div>
       <h3>Pedidos de hoje</h3>
       <div id="listaCaixa"></div>
@@ -227,6 +241,9 @@
         <label>Código do entregador</label>
         <input id="cfgEntrega" placeholder="Ex.: entrega123">
         <p class="cfg-explica">Troque o código quando quiser — o código antigo para de funcionar. O botão "Salvar configurações" salva o código novo.</p>
+        <h3 style="margin-top:16px">Entregadores cadastrados</h3>
+        <p class="cfg-explica">Quem é cada entregador: foto, nome, telefone e Pix. Desative um entregador para ele não entrar mais no app.</p>
+        <div id="listaEntregadores"><p>Carregando entregadores…</p></div>
       </div>
 
       <div id="msgCfg"></div>

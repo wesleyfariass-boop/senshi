@@ -17,6 +17,10 @@ let ULTIMAS_ENTREGAS = [];
 const LS_PIX = 'senshi_courier_pix';
 let pixPayloadAtual = '';
 
+/* Cadastro do entregador logado (null quando entra só com o código). */
+let MEU_CADASTRO = null;
+let fotoCadastroDataUrl = '';
+
 /* Localização do entregador (só com a permissão dele). */
 let MINHA_POS = null;
 let watchLocId = null;
@@ -52,8 +56,50 @@ function tocarSomOferta() {
 }
 
 function alertarOferta() {
-  tocarSomOferta();
   try { if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]); } catch { /* sem vibração */ }
+}
+
+/* O alerta toca em loop até o entregador aceitar ou recusar a oferta.
+   É o mesmo som para todos os entregadores. */
+let loopSomOfertas = null;
+function iniciarLoopSomOfertas() {
+  if (loopSomOfertas !== null) return;
+  tocarSomOferta();
+  loopSomOfertas = setInterval(tocarSomOferta, 2500);
+}
+function pararLoopSomOfertas() {
+  if (loopSomOfertas !== null) { clearInterval(loopSomOfertas); loopSomOfertas = null; }
+}
+
+/* "82991111111" -> "(82) 99111-1111" (só pra mostrar na tela). */
+function fmtFoneEntrega(f) {
+  let d = String(f || '').replace(/\D/g, '');
+  if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);
+  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return String(f || '');
+}
+
+/* Foto do cadastro: reduz para no máximo 256px, JPEG 0.7 — fica leve para guardar no banco. */
+async function fotoParaDataUrl(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = () => reject(new Error('Não consegui ler essa foto.'));
+      im.src = url;
+    });
+    const max = 256;
+    const escala = Math.min(1, max / Math.max(img.width, img.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.width * escala));
+    canvas.height = Math.max(1, Math.round(img.height * escala));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.7);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 function iniciarLocalizacao() {
@@ -123,6 +169,12 @@ async function salvarPix() {
   const chave = extrairChavePix($('#pixChave').value);
   if (!chave) { $('#pixMsg').innerHTML = '<div class="erro">Digite sua chave Pix ou cole o código Pix copia-e-cola.</div>'; return; }
   localStorage.setItem(LS_PIX, chave);
+  if (MEU_CADASTRO) {
+    try {
+      const d = await api('/api/delivery/me', { method: 'PUT', body: JSON.stringify({ pixKey: chave }) });
+      MEU_CADASTRO = d.courier;
+    } catch (e) { $('#pixMsg').innerHTML = `<div class="erro">${esc(e.message)}</div>`; return; }
+  }
   $('#pixMsg').innerHTML = '<div class="okmsg">Chave Pix salva. Esse é o QR que o cliente vai ver no final da corrida.</div>';
   await mostrarQrPix();
 }
@@ -162,7 +214,10 @@ function mostrarLogin() {
   $('#btnSairEntregas').classList.add('hidden');
   if (timerPedidos) { clearInterval(timerPedidos); timerPedidos = null; }
   if (timerOfertas) { clearInterval(timerOfertas); timerOfertas = null; }
+  pararLoopSomOfertas();
   pararLocalizacao();
+  MEU_CADASTRO = null;
+  $('#perfilEntregador').classList.add('hidden');
 }
 function mostrarLista() {
   $('#telaCodigo').classList.add('hidden');
@@ -177,13 +232,110 @@ async function entrar() {
     const d = await api('/api/delivery/login', { method: 'POST', body: JSON.stringify({ code }) });
     token = d.token;
     localStorage.setItem(LS_TOKEN, token);
+    MEU_CADASTRO = null;
     $('#erroCodigo').innerHTML = '';
     mostrarLista();
+    await carregarMe();
     mostrarQrPix();
     await carregarTudo();
     timerOfertas = setInterval(carregarOfertas, 5000);
     timerPedidos = setInterval(carregarPedidos, 10000);
   } catch (e) { $('#erroCodigo').innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+}
+
+/* Mostra uma das abas da tela de entrada: conta, cadastro ou código. */
+function mostrarAbaLogin(qual) {
+  $('#abaEntrarConta').classList.toggle('hidden', qual !== 'conta');
+  $('#abaCadastro').classList.toggle('hidden', qual !== 'cadastro');
+  $('#abaCodigo').classList.toggle('hidden', qual !== 'codigo');
+}
+
+function erroCad(msg) {
+  $('#erroCadastro').innerHTML = `<div class="erro">${esc(msg)}</div>`;
+}
+
+/* "Você está logado como…" com foto e nome do entregador cadastrado. */
+function mostrarPerfil() {
+  const chip = $('#perfilEntregador');
+  if (!MEU_CADASTRO) { chip.classList.add('hidden'); $('#secaoMinhaFoto').classList.add('hidden'); return; }
+  chip.classList.remove('hidden');
+  $('#secaoMinhaFoto').classList.remove('hidden');
+  $('#perfilNome').textContent = MEU_CADASTRO.name;
+  $('#perfilFone').textContent = fmtFoneEntrega(MEU_CADASTRO.phone);
+  const foto = $('#perfilFoto');
+  if (MEU_CADASTRO.photo) { foto.src = MEU_CADASTRO.photo; foto.classList.remove('hidden'); }
+  else foto.classList.add('hidden');
+  const prev = $('#minhaFotoPreview');
+  if (MEU_CADASTRO.photo) { prev.src = MEU_CADASTRO.photo; prev.classList.remove('hidden'); }
+  else prev.classList.add('hidden');
+}
+
+async function carregarMe() {
+  try {
+    const d = await api('/api/delivery/me');
+    MEU_CADASTRO = d.courier || null;
+    if (MEU_CADASTRO && MEU_CADASTRO.pixKey) localStorage.setItem(LS_PIX, MEU_CADASTRO.pixKey);
+  } catch { MEU_CADASTRO = null; }
+  mostrarPerfil();
+}
+
+/* Entrar com a conta de entregador: WhatsApp + senha. */
+async function entrarConta() {
+  const fone = $('#loginFone').value.replace(/\D/g, '');
+  const senha = $('#loginSenha').value;
+  if (fone.length < 10) { $('#erroLogin').innerHTML = '<div class="erro">Informe seu WhatsApp com DDD.</div>'; return; }
+  if (!senha) { $('#erroLogin').innerHTML = '<div class="erro">Digite sua senha.</div>'; return; }
+  try {
+    const d = await api('/api/delivery/login', { method: 'POST', body: JSON.stringify({ phone: fone, password: senha }) });
+    token = d.token;
+    localStorage.setItem(LS_TOKEN, token);
+    MEU_CADASTRO = d.courier || null;
+    $('#erroLogin').innerHTML = '';
+    mostrarLista();
+    mostrarPerfil();
+    mostrarQrPix();
+    await carregarTudo();
+    timerOfertas = setInterval(carregarOfertas, 5000);
+    timerPedidos = setInterval(carregarPedidos, 10000);
+  } catch (e) { $('#erroLogin').innerHTML = `<div class="erro">${esc(e.message)}</div>`; }
+}
+
+/* Cadastrar entregador: nome completo, WhatsApp, foto, chave Pix e senha. */
+async function cadastrar() {
+  const nome = $('#cadNome').value.trim();
+  const fone = $('#cadFone').value.replace(/\D/g, '');
+  const pix = extrairChavePix($('#cadPix').value);
+  const senha = $('#cadSenha').value;
+  const senha2 = $('#cadSenha2').value;
+  if (nome.length < 2) return erroCad('Informe seu nome completo.');
+  if (fone.length < 10) return erroCad('Informe um WhatsApp válido com DDD.');
+  if (senha.length < 4) return erroCad('Crie uma senha com pelo menos 4 caracteres.');
+  if (senha !== senha2) return erroCad('As senhas não são iguais.');
+  const btn = $('#btnCadastrar');
+  btn.disabled = true;
+  btn.textContent = 'Cadastrando…';
+  try {
+    const d = await api('/api/delivery/register', {
+      method: 'POST',
+      body: JSON.stringify({ name: nome, phone: fone, photo: fotoCadastroDataUrl || null, pixKey: pix, password: senha }),
+    });
+    token = d.token;
+    localStorage.setItem(LS_TOKEN, token);
+    MEU_CADASTRO = d.courier || null;
+    if (pix) localStorage.setItem(LS_PIX, pix);
+    $('#erroCadastro').innerHTML = '';
+    mostrarLista();
+    mostrarPerfil();
+    mostrarQrPix();
+    await carregarTudo();
+    timerOfertas = setInterval(carregarOfertas, 5000);
+    timerPedidos = setInterval(carregarPedidos, 10000);
+  } catch (e) {
+    erroCad(e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Cadastrar';
+  }
 }
 
 /* Oferta: mensagem em destaque para aceitar ou recusar. */
@@ -205,6 +357,7 @@ function cardEntrega(o) {
   const minhas = minhasEntregas();
   const ehMinha = minhas.includes(o.id);
   const fone = String(o.customer.phone || '').replace(/\D/g, '');
+  const tel = fone.startsWith('55') ? fone : '55' + fone;
   const destino = `${o.customer.address}, Pindorama, Coruripe - AL`;
   const mapa = MINHA_POS
     ? `https://www.google.com/maps/dir/?api=1&origin=${MINHA_POS.lat},${MINHA_POS.lng}&destination=${encodeURIComponent(destino)}&travelmode=driving`
@@ -214,7 +367,8 @@ function cardEntrega(o) {
   return `<article class="entrega-card ${o.etapa === 'saiu' ? 'saiu' : ''}">
     <div class="entrega-linha1"><span class="entrega-num">#${o.dailyNumber}</span><span class="entrega-pilula ${o.etapa === 'saiu' ? 'saiu' : ''}">${ETAPA_TXT[o.etapa] || o.etapa}</span></div>
     ${ehMinha ? '<div class="entrega-minha">★ Minha entrega</div>' : ''}
-    <div class="entrega-linha2">${esc(o.customer.name)} · ${esc(o.customer.phone)}</div>
+    <div class="entrega-linha2">👤 ${esc(o.customer.name)}</div>
+    <div class="entrega-telefone">📞 <a href="tel:+${tel}">${fmtFoneEntrega(o.customer.phone)}</a></div>
     <div class="entrega-itens">${itens}</div>
     <div class="entrega-endereco">📍 ${esc(o.customer.address)}</div>
     <div class="entrega-rodape">
@@ -224,6 +378,7 @@ function cardEntrega(o) {
       <span class="entrega-total">${BRL(o.total)}</span>
     </div>
     <div class="entrega-acoes">
+      <a class="entrega-btn-ligar" href="tel:+${tel}">📞 Ligar</a>
       <a class="entrega-btn-whats" href="https://wa.me/${fone}" target="_blank" rel="noopener">WhatsApp</a>
       <a class="entrega-btn-mapa" href="${mapa}" target="_blank" rel="noopener">Abrir no mapa</a>
     </div>
@@ -262,6 +417,9 @@ async function carregarOfertas() {
     const el = $('#listaOfertas');
     el.innerHTML = ofertas.map(ofertaHTML).join('')
       + tomadas.map((o) => `<div class="oferta-tomada">Pedido #${o.dailyNumber} — já foi aceita por outro entregador.</div>`).join('');
+    // Enquanto houver oferta esperando resposta, o alerta toca em loop.
+    if (ofertas.length) iniciarLoopSomOfertas();
+    else pararLoopSomOfertas();
     el.querySelectorAll('[data-aceitar-oferta]').forEach((b) => { b.onclick = () => responderOferta(b.dataset.aceitarOferta, 'accept', b); });
     el.querySelectorAll('[data-recusar-oferta]').forEach((b) => { b.onclick = () => responderOferta(b.dataset.recusarOferta, 'refuse', b); });
   } catch (e) { /* ofertas falham junto com a lista; o erro aparece em carregarPedidos */ }
@@ -272,7 +430,7 @@ async function responderOferta(id, acao, btn) {
   try {
     if (acao === 'accept') {
       const chave = chavePixSalva();
-      if (!chave) {
+      if (!chave && !MEU_CADASTRO) {
         alert('Cadastre sua chave Pix primeiro, no campo "Meu Pix" lá em cima.');
         btn.disabled = false;
         $('#pixChave').focus();
@@ -314,7 +472,7 @@ async function carregarPedidos() {
       token = '';
       localStorage.removeItem(LS_TOKEN);
       mostrarLogin();
-      $('#erroCodigo').innerHTML = '<div class="erro">Sessão expirada. Digite o código de novo.</div>';
+      $('#erroCodigo').innerHTML = '<div class="erro">Sessão expirada. Entre de novo.</div>';
     } else {
       $('#listaEntregas').innerHTML = `<div class="erro">${esc(e.message)}</div>`;
     }
@@ -391,6 +549,35 @@ async function marcarEntregue(id, btn) {
 
 $('#btnEntrar').onclick = entrar;
 $('#codigo').addEventListener('keydown', (e) => { if (e.key === 'Enter') entrar(); });
+$('#btnEntrarConta').onclick = entrarConta;
+$('#btnCadastrar').onclick = cadastrar;
+$('#btnIrCadastro').onclick = () => mostrarAbaLogin('cadastro');
+$('#btnIrCodigo').onclick = () => mostrarAbaLogin('codigo');
+$('#btnVoltarLogin').onclick = () => mostrarAbaLogin('conta');
+$('#btnVoltarLogin2').onclick = () => mostrarAbaLogin('conta');
+$('#loginSenha').addEventListener('keydown', (e) => { if (e.key === 'Enter') entrarConta(); });
+$('#cadFoto').addEventListener('change', async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  try {
+    fotoCadastroDataUrl = await fotoParaDataUrl(file);
+    const prev = $('#cadFotoPreview');
+    prev.src = fotoCadastroDataUrl;
+    prev.classList.remove('hidden');
+    $('#erroCadastro').innerHTML = '';
+  } catch (err) { erroCad(err.message); }
+});
+$('#minhaFoto').addEventListener('change', async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file || !MEU_CADASTRO) return;
+  try {
+    const dataUrl = await fotoParaDataUrl(file);
+    const d = await api('/api/delivery/me', { method: 'PUT', body: JSON.stringify({ photo: dataUrl }) });
+    MEU_CADASTRO = d.courier;
+    mostrarPerfil();
+    $('#fotoMsg').innerHTML = '<div class="okmsg">Foto atualizada.</div>';
+  } catch (err) { $('#fotoMsg').innerHTML = `<div class="erro">${esc(err.message)}</div>`; }
+});
 $('#btnAtualizar').onclick = carregarTudo;
 $('#btnSalvarPix').onclick = salvarPix;
 $('#btnCopiarPixEntrega').onclick = async () => {
@@ -412,7 +599,7 @@ $('#btnSairEntregas').onclick = () => {
 /* Já tem código salvo? Entra direto. */
 if (token) {
   mostrarLista();
-  mostrarQrPix();
+  (async () => { await carregarMe(); mostrarQrPix(); })();
   carregarTudo();
   timerOfertas = setInterval(carregarOfertas, 5000);
   timerPedidos = setInterval(carregarPedidos, 10000);

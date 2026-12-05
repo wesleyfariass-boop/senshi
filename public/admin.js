@@ -14,6 +14,12 @@ function fmtFone(v) {
   return v || '—';
 }
 
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
 let token = localStorage.getItem(TOKEN_KEY) || '';
 let ultimoPedidoId = 0;
 let relAtual = null;
@@ -78,7 +84,8 @@ async function carregarStatus() {
   try {
     const s = await api('/api/public/store');
     const el = $('#statusLoja');
-    el.textContent = s.open ? 'Loja aberta — recebendo pedidos' : 'Loja fechada — pedidos pausados';
+    el.textContent = s.open ? 'Loja aberta — recebendo pedidos'
+      : (/caixa fechado/i.test(s.openReason || '') ? 'Loja fechada — caixa fechado' : 'Loja fechada — pedidos pausados');
     el.classList.toggle('fechado', !s.open);
     window._lojaAberta = !!s.open;
     window._lojaModo = s.storeOpen || 'auto';
@@ -447,6 +454,10 @@ function pedidoHTML(p) {
         : p.deliveryStatus === 'refused' ? `Entrega: <b>${BRL(p.deliveryFee)}</b> — <span class="recusada">recusada pelo entregador</span>`
         : ''}
     </div>
+    ${p.deliveryStatus === 'accepted' && p.courier ? `<div class="pedido-entregador">
+      ${p.courier.photo ? `<img class="entregador-foto" src="${p.courier.photo}" alt="Foto do entregador">` : `<span class="entregador-foto sem-foto">${esc((p.courier.name || '?')[0].toUpperCase())}</span>`}
+      <span>Entregador: <b>${esc(p.courier.name)}</b>${p.courier.phone ? ` · ${esc(fmtFone(p.courier.phone))}` : ''}</span>
+    </div>` : ''}
     ${!p.deliveryStatus || p.deliveryStatus === 'none' || p.deliveryStatus === 'refused' ? `<div class="pedido-oferta">
       <input type="number" min="0" step="0.50" placeholder="Valor da entrega (R$)" data-taxa="${p.id}" aria-label="Valor da entrega em reais">
       <button class="btn verde" type="button" data-chamar-entregador="${p.id}">Chamar entregador</button>
@@ -752,7 +763,80 @@ $('#btnSalvarPromo').onclick = salvarPromo;
 $('#btnCancelarPromo').onclick = limparFormPromo;
 $('#prTipo').onchange = atualizarRotuloPromo;
 
+/* ===== Caixa: abrir e fechar ===== */
+function fmtDataBR(iso) {
+  return String(iso || '').split('-').reverse().join('/');
+}
+function resumoCaixaHTML(r) {
+  const metodos = [['pix', 'Pix'], ['dinheiro', 'Dinheiro'], ['credito', 'Crédito'], ['debito', 'Débito']];
+  return `
+    <div class="caixa-resumo-linha"><span>Valor inicial</span><b>${BRL(r.initialAmount)}</b></div>
+    ${metodos.map(([k, nome]) => `<div class="caixa-resumo-linha"><span>${nome}</span><b>${BRL(Number((r.byPayment || {})[k] || 0))}</b></div>`).join('')}
+    <div class="caixa-resumo-linha"><span>Total vendido</span><b>${BRL(r.totalSales)}</b></div>
+    <div class="caixa-resumo-linha"><span>Dinheiro vendido</span><b>${BRL(r.cashSales)}</b></div>
+    <div class="caixa-resumo-linha total"><span>Total em caixa</span><b>${BRL(r.totalInCash)}</b></div>
+    <p class="caixa-sub">${r.orderCount} pedido${r.orderCount === 1 ? '' : 's'} no dia</p>`;
+}
+function renderCaixaRegistro(reg) {
+  const st = $('#statusCaixa');
+  const abrir = $('#abrirCaixaArea');
+  const resumo = $('#resumoCaixa');
+  const fechar = $('#btnFecharCaixa');
+  if (!reg) return;
+  if (reg.status === 'open') {
+    st.innerHTML = `<p><b>Caixa aberto</b> — aberto às ${new Date(reg.register.openedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. O site do cliente está recebendo pedidos.</p>`;
+    abrir.classList.add('hidden');
+    resumo.innerHTML = resumoCaixaHTML(reg.summary);
+    fechar.classList.remove('hidden');
+  } else if (reg.status === 'closed') {
+    st.innerHTML = `<p><b>Caixa fechado</b> — fechado às ${new Date(reg.register.closedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. O site do cliente não aceita pedidos até abrir o caixa de novo.</p>`;
+    abrir.classList.add('hidden');
+    resumo.innerHTML = resumoCaixaHTML(reg.summary);
+    fechar.classList.add('hidden');
+  } else {
+    st.innerHTML = '<p><b>Caixa fechado.</b> Abra o caixa para o site do cliente receber pedidos.</p>';
+    abrir.classList.remove('hidden');
+    resumo.innerHTML = '';
+    fechar.classList.add('hidden');
+  }
+}
+async function carregarCaixaRegistro() {
+  try {
+    const reg = await api('/api/admin/cash/register');
+    renderCaixaRegistro(reg);
+  } catch (e) { $('#statusCaixa').innerHTML = `<div class="erro">${e.message}</div>`; }
+  try {
+    const lista = await api('/api/admin/cash/closings');
+    $('#listaFechamentos').innerHTML = lista.length ? lista.map((f) => `
+      <div class="pedido">
+        <b>${fmtDataBR(f.date)}</b> — fechado às ${new Date(f.closedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}<br>
+        Inicial: ${BRL(f.initialAmount)} · Vendido: ${BRL(f.totalSales)} · Em caixa: ${BRL(f.totalInCash)} · ${f.orderCount} pedido${f.orderCount === 1 ? '' : 's'}
+        <div>${Object.entries(f.byPayment || {}).map(([k, v]) => `${k}: ${BRL(v)}`).join(' · ')}</div>
+      </div>`).join('') : '<p>Nenhum fechamento registrado ainda.</p>';
+  } catch (e) { $('#listaFechamentos').innerHTML = `<div class="erro">${e.message}</div>`; }
+}
+$('#btnAbrirCaixa').onclick = async () => {
+  const inicial = Number(($('#caixaInicial').value || '0').replace(',', '.'));
+  if (!(inicial >= 0)) { $('#msgCaixa').innerHTML = '<div class="erro">Informe o valor inicial (pode ser 0).</div>'; return; }
+  try {
+    await api('/api/admin/cash/open', { method: 'POST', body: JSON.stringify({ initialAmount: inicial }) });
+    $('#msgCaixa').innerHTML = '<div class="okmsg">Caixa aberto. O site do cliente já pode receber pedidos.</div>';
+    carregarCaixa();
+  } catch (e) { $('#msgCaixa').innerHTML = `<div class="erro">${e.message}</div>`; }
+};
+$('#btnFecharCaixa').onclick = async () => {
+  try {
+    const reg = await api('/api/admin/cash/register');
+    const s = reg.summary;
+    if (!confirm(`Fechar o caixa?\nValor inicial: ${BRL(s.initialAmount)}\nTotal vendido: ${BRL(s.totalSales)}\nTotal em caixa: ${BRL(s.totalInCash)}`)) return;
+    await api('/api/admin/cash/close', { method: 'POST' });
+    $('#msgCaixa').innerHTML = '<div class="okmsg">Caixa fechado e registrado.</div>';
+    carregarCaixa();
+  } catch (e) { $('#msgCaixa').innerHTML = `<div class="erro">${e.message}</div>`; }
+};
+
 async function carregarCaixa() {
+  carregarCaixaRegistro();
   try {
     const c = await api(`/api/admin/cash?date=${hojeISO()}`);
     const sv = $('#statVendido');
@@ -860,7 +944,36 @@ async function carregarConfig() {
         <input type="time" value="${h.close}" data-hora-fecha="${i}">
         <label><input type="checkbox" ${h.closed ? 'checked' : ''} data-hora-fechado="${i}"> Fechado</label></div>`;
     }).join('');
+    carregarEntregadores();
   } catch (e) { $('#msgCfg').innerHTML = `<div class="erro">${e.message}</div>`; }
+}
+
+/* ===== Entregadores cadastrados (Configurações → App do entregador) ===== */
+async function carregarEntregadores() {
+  const el = $('#listaEntregadores');
+  if (!el) return;
+  try {
+    const lista = await api('/api/admin/couriers');
+    el.innerHTML = lista.length ? lista.map((c) => `
+      <div class="entregador-linha ${c.active ? '' : 'inativo'}">
+        ${c.photo ? `<img class="entregador-foto" src="${c.photo}" alt="Foto de ${esc(c.name)}">` : `<span class="entregador-foto sem-foto">${esc((c.name || '?')[0].toUpperCase())}</span>`}
+        <div class="entregador-dados">
+          <b>${esc(c.name)}</b>
+          <span>${esc(fmtFone(c.phone))}</span>
+          <span>Pix: ${esc(c.pixKey || '—')}</span>
+          ${c.active ? '' : '<span class="recusada">Desativado</span>'}
+        </div>
+        <button class="btn pequeno" type="button" data-entregador-ativo="${c.id}" data-ativo="${c.active ? '0' : '1'}">${c.active ? 'Desativar' : 'Reativar'}</button>
+      </div>`).join('') : '<p>Nenhum entregador cadastrado ainda.</p>';
+    el.querySelectorAll('[data-entregador-ativo]').forEach((b) => {
+      b.onclick = async () => {
+        try {
+          await api(`/api/admin/couriers/${b.dataset.entregadorAtivo}`, { method: 'PATCH', body: JSON.stringify({ active: b.dataset.ativo === '1' }) });
+          carregarEntregadores();
+        } catch (e) { alert(e.message); }
+      };
+    });
+  } catch (e) { el.innerHTML = `<div class="erro">${e.message}</div>`; }
 }
 
 /* Salva tudo (link, WhatsApp, Pix, modo e horários) na mesma chamada de sempre. */
