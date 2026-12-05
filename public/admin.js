@@ -76,7 +76,7 @@ document.querySelectorAll('nav.abas button').forEach((b) => {
     });
     if (b.dataset.aba === 'caixa') carregarCaixa();
     if (b.dataset.aba === 'relatorios') carregarRelatorios();
-    if (b.dataset.aba === 'entregadores') carregarConfig();
+    if (b.dataset.aba === 'entregadores') { carregarConfig(); renderPedidosParaEntrega(); }
     if (b.dataset.aba === 'config') carregarConfig();
   };
 });
@@ -551,6 +551,7 @@ async function carregarPedidos() {
     if (recusados.length) html += `<h3 class="secao-titulo">RECUSADOS</h3>` + recusados.map(pedidoHTML).join('');
     el.innerHTML = html || '<p>Nenhum pedido neste dia.</p>';
     ligarBotoesPedido(el);
+    renderPedidosParaEntrega();
     const badge = $('#badgeNovos');
     if (badge) {
       badge.textContent = String(novos.length);
@@ -574,6 +575,24 @@ async function carregarPedidos() {
 async function carregarCardapio() {
   try {
     const itens = await api('/api/admin/menu');
+
+/* Pedidos para entrega no topo da aba Entregadores: os que esperam um
+   entregador e os que já estão em entrega. Usa os pedidos do dia já
+   carregados por carregarPedidos (atualiza sozinho a cada 5s). */
+function renderPedidosParaEntrega() {
+  const el = $('#listaEntregasAdm');
+  if (!el) return;
+  const pedidos = window._pedidos;
+  if (!pedidos) { el.innerHTML = '<p>Carregando pedidos para entrega…</p>'; return; }
+  const aguardando = pedidos.filter((p) => p.status === 'accepted' && (!p.deliveryStatus || ['none', 'offered', 'refused'].includes(p.deliveryStatus)));
+  const emEntrega = pedidos.filter((p) => p.status === 'accepted' && p.deliveryStatus === 'accepted');
+  let html = '';
+  if (aguardando.length) html += `<h3 class="secao-titulo vermelho">AGUARDANDO ENTREGADOR (${aguardando.length})</h3>` + aguardando.map(pedidoHTML).join('');
+  if (emEntrega.length) html += `<h3 class="secao-titulo">EM ENTREGA AGORA (${emEntrega.length})</h3>` + emEntrega.map(pedidoHTML).join('');
+  el.innerHTML = html || '<p>Nenhum pedido para entrega agora.</p>';
+  ligarBotoesPedido(el);
+}
+
     $('#listaCardapio').innerHTML = itens.map((m) => `
       <div class="item">
         <img src="${m.image}" alt="" onerror="this.style.display='none'">
