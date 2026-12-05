@@ -69,7 +69,17 @@
         <h3>Registrar pedido (telefone / WhatsApp)</h3>
         <label>Nome do cliente</label><input id="npNome">
         <label>WhatsApp</label><input id="npFone">
-        <label>Endereço</label><input id="npEndereco">
+        <label>Entrega ou retirada?</label>
+        <div class="pagamento" id="npEntregaRetirada">
+          <button type="button" data-ful="entrega" class="sel">🛵 Entrega</button>
+          <button type="button" data-ful="retirada">🏃 Retirada no local</button>
+        </div>
+        <div id="npRetiradaInfo" class="hidden">
+          <div class="aviso"><b>Retirada no local:</b> o cliente busca o pedido no SENSHI, em Pindorama. Sem endereço e sem entregador.</div>
+        </div>
+        <div id="npEnderecoBox">
+          <label>Endereço</label><input id="npEndereco">
+        </div>
         <label>Itens (um por linha: id, quantidade — ex.: combo01, 1)</label>
         <textarea id="npItens" rows="3" placeholder="combo01, 1&#10;temaki-salmao, 2"></textarea>
         <label>Pagamento</label>

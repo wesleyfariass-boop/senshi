@@ -1246,17 +1246,34 @@ $('#btnTrocarSenha').onclick = async () => {
 
 $('#btnAtualizarPedidos').onclick = carregarPedidos;
 $('#btnNovoPedido').onclick = () => $('#formNovoPedido').classList.toggle('hidden');
+
+/* Entrega ou retirada no pedido manual: na retirada some o endereço. */
+let npFulfillment = 'entrega';
+document.querySelectorAll('#npEntregaRetirada button').forEach((b) => {
+  b.onclick = () => {
+    npFulfillment = b.dataset.ful;
+    document.querySelectorAll('#npEntregaRetirada button').forEach((x) => x.classList.toggle('sel', x === b));
+    $('#npEnderecoBox').classList.toggle('hidden', npFulfillment === 'retirada');
+    $('#npRetiradaInfo').classList.toggle('hidden', npFulfillment === 'entrega');
+  };
+});
+
 $('#btnSalvarNp').onclick = async () => {
   const itens = $('#npItens').value.split('\n').map((l) => {
     const [id, qty] = l.split(',').map((x) => x.trim());
     return { id, qty: Number(qty) || 1 };
   }).filter((x) => x.id);
+  const nome = $('#npNome').value.trim();
+  const fone = $('#npFone').value.trim();
+  const endereco = $('#npEndereco').value.trim();
+  if (!nome || !fone) { alert('Informe o nome e o WhatsApp do cliente.'); return; }
+  if (npFulfillment === 'entrega' && !endereco) { alert('Informe o endereço de entrega.'); return; }
   try {
     await api('/api/admin/orders', {
       method: 'POST',
       body: JSON.stringify({
-        customer: { name: $('#npNome').value, phone: $('#npFone').value, address: $('#npEndereco').value },
-        items: itens, paymentMethod: $('#npPag').value,
+        customer: { name: nome, phone: fone, address: npFulfillment === 'entrega' ? endereco : '' },
+        items: itens, paymentMethod: $('#npPag').value, fulfillment: npFulfillment,
       }),
     });
     $('#formNovoPedido').classList.add('hidden');
