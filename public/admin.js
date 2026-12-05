@@ -71,11 +71,12 @@ $('#btnSair').onclick = () => { localStorage.removeItem(TOKEN_KEY); location.rel
 document.querySelectorAll('nav.abas button').forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll('nav.abas button').forEach((x) => x.classList.toggle('ativo', x === b));
-    ['pedidos', 'cardapio', 'caixa', 'relatorios', 'config'].forEach((a) => {
+    ['pedidos', 'cardapio', 'caixa', 'relatorios', 'entregadores', 'config'].forEach((a) => {
       document.getElementById(`aba-${a}`).classList.toggle('hidden', a !== b.dataset.aba);
     });
     if (b.dataset.aba === 'caixa') carregarCaixa();
     if (b.dataset.aba === 'relatorios') carregarRelatorios();
+    if (b.dataset.aba === 'entregadores') carregarConfig();
     if (b.dataset.aba === 'config') carregarConfig();
   };
 });
@@ -945,7 +946,16 @@ async function carregarConfig() {
         <label><input type="checkbox" ${h.closed ? 'checked' : ''} data-hora-fechado="${i}"> Fechado</label></div>`;
     }).join('');
     carregarEntregadores();
+    sincronizarAbaEntregadores();
   } catch (e) { $('#msgCfg').innerHTML = `<div class="erro">${e.message}</div>`; }
+}
+
+/* Copia o link e o código do app do entregador para os campos da aba Entregadores. */
+function sincronizarAbaEntregadores() {
+  const linkAdm = $('#cfgEntregaLinkAdm');
+  const codigoAdm = $('#cfgEntregaAdm');
+  if (linkAdm) linkAdm.value = $('#cfgEntregaLink').value || '';
+  if (codigoAdm) codigoAdm.value = $('#cfgEntrega').value || '';
 }
 
 /* ===== Entregadores cadastrados (Configurações → App do entregador) ===== */
@@ -965,16 +975,16 @@ function ultimoVistoTxt(c) {
   return `○ Offline · visto em ${d.toLocaleDateString('pt-BR', { timeZone: 'America/Maceio' })} às ${hora}`;
 }
 
-/* Desenha o perfil completo dentro do cartão do entregador. */
+/* Desenha o perfil completo dentro do cartão do entregador (nas duas listas: Config e aba Entregadores). */
 function renderPerfilDiv(id) {
-  const div = document.getElementById(`perfil-${id}`);
-  if (!div) return;
+  const divs = document.querySelectorAll(`[data-perfil-div="${id}"]`);
+  if (!divs.length) return;
   const c = ultimaListaEntregadores.find((x) => x.id === id);
-  if (!c) { div.innerHTML = '<p>Entregador não encontrado.</p>'; return; }
+  if (!c) { divs.forEach((div) => { div.innerHTML = '<p>Entregador não encontrado.</p>'; }); return; }
   const corrida = perfisCache[id] ? perfisCache[id].corridaAtual : null;
   const etapaTxt = { recebido: 'Recebido', preparacao: 'Em preparação', saiu: 'Saiu para entrega', entregue: 'Entregue' };
   const foneDig = String(c.phone || '').replace(/\D/g, '');
-  div.innerHTML = `
+  const html = `
     <div class="perfil-stats">
       <div><b>${c.corridasHoje ?? 0}</b><span>corridas hoje</span></div>
       <div><b>${BRL(c.ganhosHoje ?? 0)}</b><span>ganho hoje</span></div>
@@ -992,7 +1002,8 @@ function renderPerfilDiv(id) {
       <a class="btn" href="https://wa.me/55${foneDig}" target="_blank" rel="noopener">WhatsApp</a>
       <button class="btn pequeno" type="button" data-copiar-pix="${esc(c.pixKey || '')}">Copiar Pix</button>
     </div>`;
-  div.querySelectorAll('[data-copiar-pix]').forEach((b) => {
+  divs.forEach((div) => { div.innerHTML = html; });
+  document.querySelectorAll(`[data-perfil-div="${id}"] [data-copiar-pix]`).forEach((b) => {
     b.onclick = async (e) => {
       e.stopPropagation();
       const chave = b.dataset.copiarPix;
@@ -1011,43 +1022,46 @@ function renderPerfilDiv(id) {
 
 /* Abre/fecha o perfil de um entregador (busca a corrida atual ao abrir). */
 async function alternarPerfil(id) {
-  const div = document.getElementById(`perfil-${id}`);
-  if (!div) return;
+  const divs = document.querySelectorAll(`[data-perfil-div="${id}"]`);
+  if (!divs.length) return;
   if (perfisAbertos.has(id)) {
     perfisAbertos.delete(id);
-    div.classList.add('hidden');
-    div.innerHTML = '';
+    divs.forEach((div) => { div.classList.add('hidden'); div.innerHTML = ''; });
   } else {
     perfisAbertos.add(id);
-    div.classList.remove('hidden');
-    div.innerHTML = '<p>Carregando perfil…</p>';
+    divs.forEach((div) => { div.classList.remove('hidden'); div.innerHTML = '<p>Carregando perfil…</p>'; });
     try {
       const perfil = await api(`/api/admin/couriers/${id}`);
       perfisCache[id] = { corridaAtual: perfil.corridaAtual || null };
     } catch (e) { /* sem corrida atual, mostra o resto do perfil */ }
     renderPerfilDiv(id);
   }
-  const hint = document.getElementById(`ver-perfil-${id}`);
-  if (hint) hint.textContent = perfisAbertos.has(id) ? 'Fechar perfil ▴' : 'Ver perfil ▾';
+  document.querySelectorAll(`[data-ver-perfil="${id}"]`).forEach((hint) => {
+    hint.textContent = perfisAbertos.has(id) ? 'Fechar perfil ▴' : 'Ver perfil ▾';
+  });
 }
 
 async function carregarEntregadores() {
-  const el = $('#listaEntregadores');
-  if (!el) return;
-  // Atualiza a lista (e a contagem de logados) enquanto a aba Config está aberta.
+  const els = [$('#listaEntregadores'), $('#listaEntregadoresAdm')].filter(Boolean);
+  if (!els.length) return;
+  // Atualiza a lista (e a contagem de logados) enquanto a aba Config ou Entregadores está aberta.
   clearInterval(timerEntregadores);
   timerEntregadores = setInterval(() => {
-    const aba = document.getElementById('aba-config');
-    if (aba && !aba.classList.contains('hidden')) carregarEntregadores();
+    const abaCfg = document.getElementById('aba-config');
+    const abaEnt = document.getElementById('aba-entregadores');
+    const visivel = (abaCfg && !abaCfg.classList.contains('hidden')) || (abaEnt && !abaEnt.classList.contains('hidden'));
+    if (visivel) carregarEntregadores();
     else clearInterval(timerEntregadores);
   }, 30000);
   try {
     const lista = await api('/api/admin/couriers');
     ultimaListaEntregadores = lista;
     const logados = lista.filter((c) => c.online);
-    const elOnline = $('#entregadoresOnline');
-    if (elOnline) elOnline.textContent = String(logados.length);
-    el.innerHTML = lista.length ? lista.map((c) => `
+    ['#entregadoresOnline', '#entregadoresOnlineAdm'].forEach((sel) => {
+      const elOnline = $(sel);
+      if (elOnline) elOnline.textContent = String(logados.length);
+    });
+    const html = lista.length ? lista.map((c) => `
       <div class="entregador-card ${c.active ? '' : 'inativo'}">
         <div class="entregador-linha" data-abrir-perfil="${c.id}">
           ${c.photo ? `<img class="entregador-foto" src="${c.photo}" alt="Foto de ${esc(c.name)}">` : `<span class="entregador-foto sem-foto">${esc((c.name || '?')[0].toUpperCase())}</span>`}
@@ -1057,30 +1071,34 @@ async function carregarEntregadores() {
             <span>Pix: ${esc(c.pixKey || '—')}</span>
             ${c.online ? '<span class="entregador-online">● Online agora</span>' : '<span class="entregador-offline">○ Offline</span>'}
             ${c.active ? '' : '<span class="recusada">Desativado</span>'}
-            <span class="entregador-ver-perfil" id="ver-perfil-${c.id}">${perfisAbertos.has(c.id) ? 'Fechar perfil ▴' : 'Ver perfil ▾'}</span>
+            <span class="entregador-ver-perfil" data-ver-perfil="${c.id}">${perfisAbertos.has(c.id) ? 'Fechar perfil ▴' : 'Ver perfil ▾'}</span>
           </div>
           <button class="btn pequeno" type="button" data-entregador-ativo="${c.id}" data-ativo="${c.active ? '0' : '1'}">${c.active ? 'Desativar' : 'Reativar'}</button>
         </div>
-        <div class="entregador-perfil hidden" id="perfil-${c.id}"></div>
+        <div class="entregador-perfil hidden" data-perfil-div="${c.id}"></div>
       </div>`).join('') : '<p>Nenhum entregador cadastrado ainda.</p>';
-    el.querySelectorAll('[data-abrir-perfil]').forEach((linha) => {
-      linha.addEventListener('click', () => alternarPerfil(Number(linha.dataset.abrirPerfil)));
-    });
-    el.querySelectorAll('[data-entregador-ativo]').forEach((b) => {
-      b.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        try {
-          await api(`/api/admin/couriers/${b.dataset.entregadorAtivo}`, { method: 'PATCH', body: JSON.stringify({ active: b.dataset.ativo === '1' }) });
-          carregarEntregadores();
-        } catch (err) { alert(err.message); }
+    els.forEach((el) => { el.innerHTML = html; });
+    els.forEach((el) => {
+      el.querySelectorAll('[data-abrir-perfil]').forEach((linha) => {
+        linha.addEventListener('click', () => alternarPerfil(Number(linha.dataset.abrirPerfil)));
+      });
+      el.querySelectorAll('[data-entregador-ativo]').forEach((b) => {
+        b.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          try {
+            await api(`/api/admin/couriers/${b.dataset.entregadorAtivo}`, { method: 'PATCH', body: JSON.stringify({ active: b.dataset.ativo === '1' }) });
+            carregarEntregadores();
+          } catch (err) { alert(err.message); }
+        });
       });
     });
     // A atualização automática não fecha os perfis que já estavam abertos.
     perfisAbertos.forEach((id) => {
-      const div = document.getElementById(`perfil-${id}`);
-      if (div) { div.classList.remove('hidden'); renderPerfilDiv(id); }
+      document.querySelectorAll(`[data-perfil-div="${id}"]`).forEach((div) => {
+        div.classList.remove('hidden'); renderPerfilDiv(id);
+      });
     });
-  } catch (e) { el.innerHTML = `<div class="erro">${e.message}</div>`; }
+  } catch (e) { els.forEach((el) => { el.innerHTML = `<div class="erro">${e.message}</div>`; }); }
 }
 
 /* Salva tudo (link, WhatsApp, Pix, modo e horários) na mesma chamada de sempre. */
@@ -1143,8 +1161,7 @@ $('#btnCopiarPix').onclick = async () => {
 };
 
 /* Copiar link do app do entregador. */
-$('#btnCopiarEntregas').onclick = async () => {
-  const link = $('#cfgEntregaLink').value || '';
+async function copiarLinkEntregas(link, msgEl, msgOk) {
   let copiado = false;
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1158,10 +1175,41 @@ $('#btnCopiarEntregas').onclick = async () => {
     try { copiado = document.execCommand('copy'); } catch { /* sem cópia automática */ }
     t.remove();
   }
-  $('#msgCfg').innerHTML = copiado
-    ? '<div class="okmsg">Link do app do entregador copiado.</div>'
+  if (msgEl) msgEl.innerHTML = copiado
+    ? `<div class="okmsg">${msgOk}</div>`
     : '<div class="erro">Não consegui copiar sozinho — selecione o link acima e copie manualmente.</div>';
+  return copiado;
+}
+
+$('#btnCopiarEntregas').onclick = async () => {
+  await copiarLinkEntregas($('#cfgEntregaLink').value || '', $('#msgCfg'), 'Link do app do entregador copiado.');
 };
+
+/* Botão na aba Entregadores: copiar o link do app do entregador (tela do entregador). */
+$('#btnCopiarEntregasAdm').onclick = async () => {
+  await copiarLinkEntregas($('#cfgEntregaLinkAdm').value || '', $('#msgEntregadores'), 'Link do app do entregador copiado.');
+};
+
+/* Botão na aba Entregadores: salvar só o código do entregador (o resto das configurações fica como está). */
+$('#btnSalvarCodigoAdm').onclick = async () => {
+  const codigo = $('#cfgEntregaAdm').value || '';
+  try {
+    await api('/api/admin/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ deliveryCode: codigo }),
+    });
+    $('#cfgEntrega').value = codigo;
+    $('#msgEntregadores').innerHTML = '<div class="okmsg">Código do entregador salvo.</div>';
+  } catch (e) { $('#msgEntregadores').innerHTML = `<div class="erro">${e.message}</div>`; }
+};
+
+/* Botão em Configurações: abre a aba Entregadores (visão do dono). */
+document.querySelectorAll('[data-ir-entregadores]').forEach((b) => {
+  b.onclick = () => {
+    const aba = document.querySelector('nav.abas button[data-aba="entregadores"]');
+    if (aba) aba.click();
+  };
+});
 
 $('#btnTrocarSenha').onclick = async () => {
   try {

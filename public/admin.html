@@ -25,7 +25,7 @@
   <p class="adm-whats">Pedidos chegam no WhatsApp <b>(82) 99111-6249</b></p>
   <div class="adm-topo-acoes">
     <a id="linkCliente" class="adm-btn-vermelho" href="/" target="_blank" rel="noopener">Ver site do cliente</a>
-    <a class="adm-btn-claro" href="/entregas" target="_blank" rel="noopener">App do entregador</a>
+    <a class="adm-btn-claro" href="/entregas" target="_blank" rel="noopener">App do entregador (tela do entregador)</a>
     <button id="btnSair" class="adm-btn-claro" type="button">Sair do painel</button>
   </div>
 </header>
@@ -150,6 +150,28 @@
       <div id="listaRelSalvos"><p>Carregando…</p></div>
     </section>
 
+    <section id="aba-entregadores" class="hidden">
+      <h2 class="titulo-secao">Entregadores — visão do dono (ADM)</h2>
+      <div class="dono-banner"><b>Você está na visão do dono (ADM).</b><br>
+      Aqui você vê quem são os entregadores, quem está online agora, as corridas e os ganhos de cada um, e a corrida atual de cada um. O app do entregador é outra tela — a do entregador — e fica no link abaixo.</div>
+      <p class="cfg-linha"><span class="cfg-rotulo">Entregadores logados agora: <b id="entregadoresOnlineAdm">—</b></span></p>
+      <div id="listaEntregadoresAdm"><p>Carregando entregadores…</p></div>
+
+      <div class="cfg-card">
+        <h3>Código e link do app do entregador</h3>
+        <p class="cfg-explica">Esse link é o <b>app do entregador (tela do entregador)</b> — ele entra com o código ou com o cadastro dele. Não é a sua tela de dono: a sua tela é esta aba aqui.</p>
+        <div class="cfg-link-linha">
+          <input id="cfgEntregaLinkAdm" class="cfg-campo-bege" readonly>
+          <button id="btnCopiarEntregasAdm" class="btn-copiar-pix" type="button">Copiar link</button>
+        </div>
+        <label>Código do entregador</label>
+        <input id="cfgEntregaAdm" placeholder="Ex.: entrega123">
+        <button id="btnSalvarCodigoAdm" class="btn verde" type="button">Salvar código</button>
+        <div id="msgEntregadores"></div>
+        <p style="margin-top:12px"><a href="/entregas" target="_blank" rel="noopener">Abrir o app do entregador (tela do entregador)</a></p>
+      </div>
+    </section>
+
     <section id="aba-config" class="hidden">
       <h2 class="titulo-secao">Configurações</h2>
 
@@ -233,7 +255,8 @@
 
       <div class="cfg-card">
         <h3>App do entregador</h3>
-        <p class="cfg-explica">O entregador abre esse link, digita o código e vê as ofertas e os pedidos para entregar.</p>
+        <p class="cfg-explica">O entregador abre esse link, digita o código e vê as ofertas e os pedidos para entregar. Esse é o <b>app do entregador (tela do entregador)</b> — a sua visão de dono fica na aba <b>Entregadores</b>.</p>
+        <button class="btn verde" type="button" data-ir-entregadores style="margin-bottom:12px">Abrir visão do dono — Entregadores</button>
         <div class="cfg-link-linha">
           <input id="cfgEntregaLink" class="cfg-campo-bege" readonly>
           <button id="btnCopiarEntregas" class="btn-copiar-pix" type="button">Copiar link</button>
@@ -267,6 +290,10 @@
       <button type="button" data-aba="relatorios">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-6M11 20V6M17 20v-9M3 20h18"/></svg>
         <span>Relatórios</span>
+      </button>
+      <button type="button" data-aba="entregadores">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M6 17h6l3-7h3M12 6h2l2 4"/></svg>
+        <span>Entregadores</span>
       </button>
       <button type="button" data-aba="config">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg>
