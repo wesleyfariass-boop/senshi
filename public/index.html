@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SENSHI — Pedidos | Sushi delivery em Pindorama, Coruripe – AL</title>
+<meta name="description" content="SENSHI — sushi delivery em Pindorama, Coruripe – AL. Peça pelo site: combos, temakis, sushis e rolls. Pix, dinheiro ou cartão na entrega.">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topo">
+  <h1>SENSHI</h1>
+  <p>Sushi delivery · Pindorama, Coruripe – AL · Só delivery</p>
+  <div><span id="status" class="status">Carregando…</span></div>
+  <div class="pixline">Pix: <b id="pixTopo">—</b> <button id="copiarPixTopo" class="btn pequeno" type="button">Copiar Pix</button></div>
+  <div class="pixline"><a id="linkWhats" href="#" target="_blank" rel="noopener">WhatsApp do SENSHI</a></div>
+</header>
+
+<main>
+  <div id="avisoLoja"></div>
+  <div class="cats" id="cats"></div>
+  <div id="cardapio"><p>Carregando cardápio…</p></div>
+
+  <section class="painel" id="checkout" style="margin-top:20px">
+    <h2 style="margin-top:0">Finalizar pedido</h2>
+    <div id="resumoCarrinho"><p>Seu carrinho está vazio.</p></div>
+    <label>Seu nome</label>
+    <input id="nome" placeholder="Ex.: Wesley" autocomplete="name">
+    <label>WhatsApp</label>
+    <input id="fone" placeholder="Ex.: 82 99111-6249" inputmode="tel" autocomplete="tel">
+    <label>Endereço de entrega</label>
+    <input id="endereco" placeholder="Rua, número, bairro, referência" autocomplete="street-address">
+    <p id="dadosSalvos" class="hidden" style="font-size:12px;color:#6b5a4a">Dados preenchidos do seu último pedido neste aparelho. <button type="button" id="apagarDados" style="background:none;border:none;color:#c62828;text-decoration:underline">Apagar dados salvos</button></p>
+
+    <label>Forma de pagamento</label>
+    <div class="pagamento" id="pagamentos">
+      <button type="button" data-pag="pix">Pix</button>
+      <button type="button" data-pag="dinheiro">Dinheiro</button>
+      <button type="button" data-pag="credito">Crédito</button>
+      <button type="button" data-pag="debito">Débito</button>
+    </div>
+    <div id="trocoBox" class="hidden">
+      <label>Troco para quanto? (opcional)</label>
+      <input id="troco" type="number" min="0" step="0.01" placeholder="Ex.: 100">
+    </div>
+    <div id="pixBox" class="hidden">
+      <div class="aviso">
+        <b>Pague com Pix antes de enviar:</b><br>
+        Chave Pix: <b id="pixCheckout">—</b>
+        <button type="button" id="copiarPixCheckout" class="btn pequeno">Copiar chave</button>
+        <ol style="margin:8px 0 0;padding-left:18px">
+          <li>Copie a chave e pague o valor total no seu banco.</li>
+          <li>Volte aqui e toque em "Já fiz o Pix — enviar meu pedido".</li>
+        </ol>
+      </div>
+    </div>
+    <div id="erroCheckout"></div>
+    <button id="btnFinalizar" class="btn verde hidden" style="width:100%;font-size:17px" type="button">Finalizar pedido</button>
+    <p style="font-size:12px;color:#6b5a4a">O pedido vai direto para o SENSHI. No Pix, a confirmação é a sua declaração — o site não confere o Pix no banco.</p>
+  </section>
+
+  <section class="painel hidden" id="sucesso">
+    <h2 style="margin-top:0">Pedido enviado! 🍣</h2>
+    <div class="pedido-num" id="numPedido"></div>
+    <p style="text-align:center" id="txtSucesso"></p>
+    <p style="text-align:center">Acompanhe pelo WhatsApp do SENSHI.</p>
+    <a id="btnWhatsSucesso" class="btn verde" style="display:block;text-align:center;text-decoration:none" target="_blank" rel="noopener">Abrir WhatsApp do SENSHI</a>
+    <button id="novoPedido" class="btn" style="width:100%" type="button">Fazer outro pedido</button>
+  </section>
+
+  <footer class="rodape" id="rodape"></footer>
+</main>
+
+<div class="carrinho">
+  <span id="carrinhoTxt">Carrinho vazio</span>
+  <button id="verCarrinho" type="button" disabled>Ver pedido</button>
+</div>
+
+<script src="/client.js"></script>
+</body>
+</html>

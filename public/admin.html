@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ADM — SENSHI</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topo">
+  <h1>SENSHI · ADM</h1>
+  <p>Painel do dono — pedidos, cardápio, caixa e relatórios</p>
+  <div><span id="statusLoja" class="status">—</span></div>
+  <div class="pixline"><button id="btnSair" class="btn pequeno" type="button">Sair</button>
+  <a id="linkCliente" class="btn pequeno" style="display:inline-block;text-decoration:none" href="/" target="_blank" rel="noopener">Ver site do cliente</a></div>
+</header>
+
+<main>
+  <section class="painel" id="telaLogin">
+    <h2 style="margin-top:0">Entrar no ADM</h2>
+    <label>Senha</label>
+    <input id="senha" type="password" placeholder="Senha do painel" autocomplete="current-password">
+    <div id="erroLogin"></div>
+    <button id="btnLogin" class="btn verde" style="width:100%" type="button">Entrar</button>
+    <p style="font-size:12px;color:#6b5a4a">Senha inicial: senshi123 — troque em Config. depois do primeiro acesso.</p>
+  </section>
+
+  <div id="painel" class="hidden">
+    <div id="alertaNovo" class="hidden" style="background:#ffebee;border:2px solid #e53935;border-radius:12px;padding:12px;margin-bottom:12px">
+      <b>🔔 Pedido novo!</b> <span id="alertaTxt"></span>
+      <button class="btn pequeno" type="button" onclick="document.getElementById('alertaNovo').classList.add('hidden')">Ok</button>
+    </div>
+    <nav class="abas">
+      <button type="button" data-aba="pedidos" class="ativo">Pedidos</button>
+      <button type="button" data-aba="cardapio">Cardápio</button>
+      <button type="button" data-aba="caixa">Caixa</button>
+      <button type="button" data-aba="relatorios">Relatórios</button>
+      <button type="button" data-aba="config">Config.</button>
+    </nav>
+
+    <section id="aba-pedidos">
+      <div style="display:flex;gap:8px;align-items:center;margin:10px 0">
+        <label style="margin:0">Data:</label>
+        <input id="dataPedidos" type="date" style="width:auto">
+        <button id="btnAtualizarPedidos" class="btn pequeno" type="button">Atualizar</button>
+        <button id="btnNovoPedido" class="btn pequeno verde" type="button">+ Registrar pedido</button>
+      </div>
+      <div id="listaPedidos"><p>Carregando pedidos…</p></div>
+      <div id="formNovoPedido" class="hidden">
+        <h3>Registrar pedido (telefone / WhatsApp)</h3>
+        <label>Nome do cliente</label><input id="npNome">
+        <label>WhatsApp</label><input id="npFone">
+        <label>Endereço</label><input id="npEndereco">
+        <label>Itens (um por linha: id, quantidade — ex.: combo01, 1)</label>
+        <textarea id="npItens" rows="3" placeholder="combo01, 1&#10;temaki-salmao, 2"></textarea>
+        <label>Pagamento</label>
+        <select id="npPag"><option value="dinheiro">Dinheiro</option><option value="pix">Pix</option><option value="credito">Crédito</option><option value="debito">Débito</option></select>
+        <button id="btnSalvarNp" class="btn verde" type="button">Salvar pedido</button>
+      </div>
+    </section>
+
+    <section id="aba-cardapio" class="hidden">
+      <p style="font-size:13px;color:#6b5a4a">Preço e descrição mudam na hora no site do cliente.</p>
+      <div id="listaCardapio"></div>
+      <h3>Adicionar item</h3>
+      <label>ID (sem espaço, ex.: combo05)</label><input id="niId">
+      <label>Nome</label><input id="niNome">
+      <label>Descrição</label><input id="niDesc">
+      <label>Unidades</label><input id="niUnidades" placeholder="Ex.: 21 peças">
+      <label>Preço (R$)</label><input id="niPreco" type="number" min="0" step="0.01">
+      <label>Categoria</label><input id="niCat" placeholder="Combos, Temakis…">
+      <label>Foto (URL ou caminho /images/…)</label><input id="niImg" placeholder="/images/combo01.jpg">
+      <button id="btnAddItem" class="btn verde" type="button">Adicionar item</button>
+    </section>
+
+    <section id="aba-caixa" class="hidden">
+      <div class="kpis" id="kpisCaixa"></div>
+      <h3>Pedidos de hoje</h3>
+      <div id="listaCaixa"></div>
+    </section>
+
+    <section id="aba-relatorios" class="hidden">
+      <label>Período</label>
+      <select id="periodoRel">
+        <option value="daily">Diário</option>
+        <option value="weekly">Semanal</option>
+        <option value="monthly">Mensal</option>
+        <option value="annual">Anual</option>
+      </select>
+      <label>Data de referência</label>
+      <input id="dataRel" type="date">
+      <div id="resumoRel"></div>
+      <button id="btnSalvarRel" class="btn" type="button">Salvar relatório de hoje</button>
+      <button id="btnImprimirRel" class="btn" type="button">Imprimir relatório</button>
+      <h3>Relatórios salvos</h3>
+      <div id="listaRelSalvos"><p>Carregando…</p></div>
+    </section>
+
+    <section id="aba-config" class="hidden">
+      <h3>Loja</h3>
+      <label>Modo da loja</label>
+      <select id="cfgModo">
+        <option value="auto">Automático (segue o horário)</option>
+        <option value="open">Aberta (à força)</option>
+        <option value="closed">Fechada (à força)</option>
+      </select>
+      <p style="font-size:12px;color:#6b5a4a">No modo automático a loja abre sozinha às 11h e fecha no horário. O modo manual tem prioridade sobre o horário.</p>
+      <h3>Horários de funcionamento</h3>
+      <div id="cfgHoras"></div>
+      <h3>Contato e pagamento</h3>
+      <label>WhatsApp (só números, com DDI+DDD)</label><input id="cfgWhats">
+      <label>Chave Pix</label><input id="cfgPix">
+      <label>Link do site do cliente</label><input id="cfgSite" placeholder="Ex.: https://…netlify.app">
+      <button id="btnSalvarCfg" class="btn verde" type="button">Salvar configurações</button>
+      <h3>Senha do painel</h3>
+      <label>Senha atual</label><input id="senhaAtual" type="password">
+      <label>Nova senha</label><input id="senhaNova" type="password">
+      <button id="btnTrocarSenha" class="btn" type="button">Trocar senha</button>
+      <h3>Impressora</h3>
+      <p style="font-size:13px">No iPhone o Bluetooth da web não funciona — use <b>"Imprimir comanda"</b> em cada pedido (impressão normal do sistema). No Android ou no computador, o Chrome conecta a impressora térmica Bluetooth.</p>
+      <div id="msgCfg"></div>
+    </section>
+  </div>
+</main>
+
+<div id="print-area"></div>
+<script src="/admin.js"></script>
+</body>
+</html>
