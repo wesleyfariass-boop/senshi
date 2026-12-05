@@ -159,3 +159,23 @@ body.adm .pag-row > span { width: 70px; font-weight: 700; }
 body.adm .pag-row > b { width: 90px; text-align: right; }
 body.adm .pag-bar { flex: 1; height: 10px; background: #efe9dd; border-radius: 999px; overflow: hidden; }
 body.adm .pag-bar i { display: block; height: 100%; background: #2fbf71; border-radius: 999px; }
+/* Configurações — forma do ADM antigo */
+body.adm #aba-config .cfg-card { background: #fffdf8; border: 1px solid #e3ddd0; border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+body.adm #aba-config .cfg-card h3 { margin: 0 0 10px; font-size: 17px; font-weight: 800; color: #1c1a17; }
+body.adm #aba-config .cfg-card label { margin-top: 10px; }
+body.adm #aba-config .cfg-explica { font-size: 12px; color: #6f6a5e; margin: 8px 0 0; }
+body.adm #aba-config .cfg-link-linha { display: flex; gap: 8px; align-items: stretch; }
+body.adm #aba-config .cfg-campo-bege { background: #efe9dd; border-color: #e3ddd0; }
+body.adm #aba-config .btn-salvar-link { flex-shrink: 0; background: #d92323; color: #fff; border: none; border-radius: 999px; padding: 10px 18px; font-weight: 800; font-size: 14px; margin: 0; cursor: pointer; white-space: nowrap; }
+body.adm #aba-config .cfg-linha { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+body.adm #aba-config .cfg-rotulo { flex: 1; min-width: 180px; font-size: 14px; color: #1c1a17; }
+body.adm #aba-config .cfg-rotulo b { font-weight: 800; }
+body.adm #aba-config .btn-lapis { flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; border: 1px solid #e3ddd0; background: #efe9dd; color: #1c1a17; font-size: 17px; margin: 0; cursor: pointer; }
+body.adm #aba-config .btn-copiar-pix { flex-shrink: 0; background: #d92323; color: #fff; border: none; border-radius: 999px; padding: 9px 14px; font-weight: 800; font-size: 13px; margin: 0; cursor: pointer; white-space: nowrap; }
+body.adm #aba-config .cfg-edicao { margin-top: 12px; padding-top: 12px; border-top: 1px solid #e3ddd0; }
+body.adm #aba-config .cfg-edicao .btn { width: 100%; }
+body.adm #aba-config .horas { grid-template-columns: auto 1fr 1fr auto; }
+body.adm #aba-config .horas b { font-size: 13px; }
+body.adm #aba-config .horas input[type="time"] { width: 100%; min-width: 0; }
+body.adm #aba-config .horas label { display: flex; align-items: center; gap: 4px; margin: 0; font-size: 12px; white-space: nowrap; }
+body.adm #aba-config .horas label input { width: auto; }

@@ -6,6 +6,14 @@ const $ = (s) => document.querySelector(s);
 const TOKEN_KEY = 'senshi-adm-token';
 const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 
+/* "5582991116249" -> "(82) 99111-6249" (só pra mostrar na tela). */
+function fmtFone(v) {
+  const d = String(v || '').replace(/\D/g, '');
+  if (d.length >= 12) return `(${d.slice(2, 4)}) ${d.slice(4, 9)}-${d.slice(9, 13)}`;
+  if (d.length >= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  return v || '—';
+}
+
 let token = localStorage.getItem(TOKEN_KEY) || '';
 let ultimoPedidoId = 0;
 let relAtual = null;
@@ -400,6 +408,8 @@ async function carregarConfig() {
     $('#cfgWhats').value = s.whatsapp;
     $('#cfgPix').value = s.pix_key;
     $('#cfgSite').value = s.site_url || '';
+    $('#cfgWhatsTxt').textContent = fmtFone(s.whatsapp);
+    $('#cfgPixTxt').textContent = s.pix_key || '—';
     $('#cfgHoras').innerHTML = DIAS.map((d, i) => {
       const h = s.hours[i] || { open: '11:00', close: '22:00', closed: false };
       return `<div class="horas"><b>${d}</b>
@@ -410,7 +420,8 @@ async function carregarConfig() {
   } catch (e) { $('#msgCfg').innerHTML = `<div class="erro">${e.message}</div>`; }
 }
 
-$('#btnSalvarCfg').onclick = async () => {
+/* Salva tudo (link, WhatsApp, Pix, modo e horários) na mesma chamada de sempre. */
+async function salvarConfig() {
   const horas = DIAS.map((_, i) => ({
     open: document.querySelector(`[data-hora-abre="${i}"]`).value || '11:00',
     close: document.querySelector(`[data-hora-fecha="${i}"]`).value || '22:00',
@@ -425,8 +436,47 @@ $('#btnSalvarCfg').onclick = async () => {
       }),
     });
     $('#msgCfg').innerHTML = '<div class="okmsg">Configurações salvas. Já valem no site do cliente.</div>';
+    $('#editWhats').classList.add('hidden');
+    $('#editPix').classList.add('hidden');
+    carregarConfig();
     carregarStatus();
   } catch (e) { $('#msgCfg').innerHTML = `<div class="erro">${e.message}</div>`; }
+}
+
+$('#btnSalvarCfg').onclick = salvarConfig;
+$('#btnSalvarSite').onclick = salvarConfig;
+$('#btnSalvarWhats').onclick = salvarConfig;
+$('#btnSalvarPix').onclick = salvarConfig;
+
+/* Lápis: abre a edição embutida da linha e foca o campo. */
+$('#btnEditarWhats').onclick = () => {
+  $('#editWhats').classList.toggle('hidden');
+  if (!$('#editWhats').classList.contains('hidden')) $('#cfgWhats').focus();
+};
+$('#btnEditarPix').onclick = () => {
+  $('#editPix').classList.toggle('hidden');
+  if (!$('#editPix').classList.contains('hidden')) $('#cfgPix').focus();
+};
+
+/* Copiar Pix: copia a chave que está salva no campo. */
+$('#btnCopiarPix').onclick = async () => {
+  const chave = $('#cfgPix').value || $('#cfgPixTxt').textContent || '';
+  let copiado = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(chave);
+      copiado = true;
+    }
+  } catch { /* tenta o fallback abaixo */ }
+  if (!copiado && document.execCommand) {
+    const t = document.createElement('textarea');
+    t.value = chave; document.body.appendChild(t); t.select();
+    try { copiado = document.execCommand('copy'); } catch { /* sem cópia automática */ }
+    t.remove();
+  }
+  $('#msgCfg').innerHTML = copiado
+    ? '<div class="okmsg">Chave Pix copiada.</div>'
+    : '<div class="erro">Não consegui copiar sozinho — selecione a chave Pix acima e copie manualmente.</div>';
 };
 
 $('#btnTrocarSenha').onclick = async () => {

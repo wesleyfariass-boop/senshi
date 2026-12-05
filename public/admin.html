@@ -116,28 +116,72 @@
     </section>
 
     <section id="aba-config" class="hidden">
-      <h3>Loja</h3>
-      <label>Modo da loja</label>
-      <select id="cfgModo">
-        <option value="auto">Automático (segue o horário)</option>
-        <option value="open">Aberta (à força)</option>
-        <option value="closed">Fechada (à força)</option>
-      </select>
-      <p style="font-size:12px;color:#6f6a5e">No modo automático a loja abre sozinha às 11h e fecha no horário. O modo manual tem prioridade sobre o horário.</p>
-      <h3>Horários de funcionamento</h3>
-      <div id="cfgHoras"></div>
-      <h3>Contato e pagamento</h3>
-      <label>WhatsApp (só números, com DDI+DDD)</label><input id="cfgWhats">
-      <label>Chave Pix</label><input id="cfgPix">
-      <label>Link do site do cliente</label><input id="cfgSite" placeholder="Ex.: https://…netlify.app">
-      <button id="btnSalvarCfg" class="btn verde" type="button">Salvar configurações</button>
-      <h3>Senha do painel</h3>
-      <label>Senha atual</label><input id="senhaAtual" type="password">
-      <label>Nova senha</label><input id="senhaNova" type="password">
-      <button id="btnTrocarSenha" class="btn" type="button">Trocar senha</button>
-      <h3>Impressora</h3>
-      <p style="font-size:13px">No iPhone o Bluetooth da web não funciona — use <b>"Imprimir comanda"</b> em cada pedido (impressão normal do sistema). No Android ou no computador, o Chrome conecta a impressora térmica Bluetooth.</p>
+      <h2 class="titulo-secao">Configurações</h2>
+
+      <div class="cfg-card">
+        <h3>Link do site pro cliente pedir</h3>
+        <div class="cfg-link-linha">
+          <input id="cfgSite" class="cfg-campo-bege" placeholder="Ex.: https://senshi-production.up.railway.app">
+          <button id="btnSalvarSite" class="btn-salvar-link" type="button">Salvar</button>
+        </div>
+        <p class="cfg-explica">Esse é o link que o cliente usa pra pedir. Ele aparece na bio do Instagram e no botão "Ver site do cliente".</p>
+      </div>
+
+      <div class="cfg-card">
+        <div class="cfg-linha">
+          <span class="cfg-rotulo">WhatsApp que recebe os pedidos: <b id="cfgWhatsTxt">—</b></span>
+          <button id="btnEditarWhats" class="btn-lapis" type="button" aria-label="Editar WhatsApp">✎</button>
+        </div>
+        <div id="editWhats" class="cfg-edicao hidden">
+          <label>WhatsApp (só números, com DDI+DDD)</label>
+          <input id="cfgWhats">
+          <button id="btnSalvarWhats" class="btn verde" type="button">Salvar WhatsApp</button>
+        </div>
+      </div>
+
+      <div class="cfg-card">
+        <div class="cfg-linha">
+          <span class="cfg-rotulo">Chave Pix do SENSHI: <b id="cfgPixTxt">—</b></span>
+          <button id="btnEditarPix" class="btn-lapis" type="button" aria-label="Editar chave Pix">✎</button>
+          <button id="btnCopiarPix" class="btn-copiar-pix" type="button">Copiar Pix</button>
+        </div>
+        <div id="editPix" class="cfg-edicao hidden">
+          <label>Chave Pix</label>
+          <input id="cfgPix">
+          <button id="btnSalvarPix" class="btn verde" type="button">Salvar Pix</button>
+        </div>
+      </div>
+
+      <div class="cfg-card">
+        <h3>Horários de funcionamento</h3>
+        <div id="cfgHoras"></div>
+      </div>
+
+      <div class="cfg-card">
+        <h3>Loja</h3>
+        <label>Modo da loja</label>
+        <select id="cfgModo">
+          <option value="auto">Automático (segue o horário)</option>
+          <option value="open">Aberta (à força)</option>
+          <option value="closed">Fechada (à força)</option>
+        </select>
+        <p class="cfg-explica">No modo automático a loja abre sozinha às 11h e fecha no horário. O modo manual tem prioridade sobre o horário.</p>
+      </div>
+
+      <div class="cfg-card">
+        <h3>Senha do painel</h3>
+        <label>Senha atual</label><input id="senhaAtual" type="password">
+        <label>Nova senha</label><input id="senhaNova" type="password">
+        <button id="btnTrocarSenha" class="btn" type="button">Trocar senha</button>
+      </div>
+
+      <div class="cfg-card">
+        <h3>Impressora</h3>
+        <p style="font-size:13px">No iPhone o Bluetooth da web não funciona — use <b>"Imprimir comanda"</b> em cada pedido (impressão normal do sistema). No Android ou no computador, o Chrome conecta a impressora térmica Bluetooth.</p>
+      </div>
+
       <div id="msgCfg"></div>
+      <button id="btnSalvarCfg" class="btn verde" type="button" style="width:100%">Salvar configurações</button>
     </section>
 
     <nav class="abas">
