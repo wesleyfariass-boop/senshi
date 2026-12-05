@@ -23,6 +23,7 @@ const express = require('express');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const QRCode = require('qrcode');
 const { Pool } = require('pg');
 
 const PORT = process.env.PORT || 3000;
@@ -130,11 +131,47 @@ async function getSettings() {
     hours: s.hours || defaultHours(),
     alert_sound: s.alert_sound || 'bip-duplo',
     alert_sound_on: s.alert_sound_on !== false,
+    delivery_code: s.delivery_code || DELIVERY_CODE_DEFAULT,
   };
+}
+
+/* Pix copia-e-cola (BR Code) + QR Code, gerados no próprio site. */
+function campoPix(id, valor) {
+  const v = String(valor);
+  return `${id}${String(v.length).padStart(2, '0')}${v}`;
+}
+function crc16Pix(str) {
+  let crc = 0xFFFF;
+  for (let i = 0; i < str.length; i++) {
+    crc ^= str.charCodeAt(i) << 8;
+    for (let j = 0; j < 8; j++) {
+      crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
+      crc &= 0xFFFF;
+    }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+function pixPayload(chave, valor, txid) {
+  const gui = campoPix('00', 'br.gov.bcb.pix') + campoPix('01', String(chave).trim());
+  let p = '';
+  p += campoPix('00', '01');
+  p += campoPix('26', gui);
+  p += campoPix('52', '0000');
+  p += campoPix('53', '986');
+  if (valor != null && Number(valor) > 0) p += campoPix('54', Number(valor).toFixed(2));
+  p += campoPix('58', 'BR');
+  p += campoPix('59', 'SENSHI');
+  p += campoPix('60', 'CORURIPE');
+  p += campoPix('62', campoPix('05', String(txid || 'SENSHI').replace(/[^A-Za-z0-9]/g, '').slice(0, 25) || 'SENSHI'));
+  p += '6304';
+  return p + crc16Pix(p);
 }
 
 /* Sons de alerta válidos (mesma lista do ADM). */
 const SONS_ALERTA_VALIDOS = ['bip-duplo', 'apito', 'sino', 'bip-longo', 'toque-curto'];
+
+/* Código de acesso do app do entregador (trocável no ADM, em Configurações). */
+const DELIVERY_CODE_DEFAULT = 'entrega123';
 
 /* Promoções: preço final de um item com a promoção aplicada. */
 function precoComPromo(precoBase, promo) {
@@ -277,6 +314,16 @@ async function initDb() {
   await pool.query(`
     ALTER TABLE settings ADD COLUMN IF NOT EXISTS alert_sound TEXT NOT NULL DEFAULT 'bip-duplo';
     ALTER TABLE settings ADD COLUMN IF NOT EXISTS alert_sound_on BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE settings ADD COLUMN IF NOT EXISTS delivery_code TEXT NOT NULL DEFAULT 'entrega123';
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_fee NUMERIC(10,2);
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_status TEXT NOT NULL DEFAULT 'none';
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_fee_paid BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_pix_key TEXT;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_lat NUMERIC;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_lng NUMERIC;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_loc_at TIMESTAMPTZ;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_accepted_at TIMESTAMPTZ;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_arrived BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS featured BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS etapa TEXT NOT NULL DEFAULT 'recebido';
   `);
@@ -431,6 +478,227 @@ app.post('/api/public/orders', asyncHandler(async (req, res) => {
 }));
 
 /* ------------------------------------------------------------------ */
+/* App do entregador (/entregas) — acesso só com o código do entregador */
+/* ------------------------------------------------------------------ */
+
+function requireDelivery(req, res, next) {
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const payload = verifyToken(token);
+  if (!payload || payload.role !== 'delivery') {
+    return res.status(401).json({ error: 'Código do entregador inválido. Entre de novo.' });
+  }
+  next();
+}
+
+/* Só o necessário para entregar — sem dados do ADM. */
+function deliveryOrderOut(r) {
+  return {
+    id: r.id, dailyNumber: r.daily_number, date: r.order_date,
+    customer: { name: r.customer_name, phone: r.customer_phone, address: r.customer_address },
+    paymentMethod: r.payment_method, paymentStatus: r.payment_status,
+    items: r.items, total: Number(r.total),
+    etapa: r.etapa || 'recebido',
+    deliveryFee: r.delivery_fee != null ? Number(r.delivery_fee) : null,
+    deliveryStatus: r.delivery_status || 'none',
+    deliveryFeePaid: !!r.delivery_fee_paid,
+    courierArrived: !!r.courier_arrived,
+    courierPixKey: r.courier_pix_key || null,
+    courierLocation: (r.courier_lat != null && r.courier_lng != null)
+      ? { lat: Number(r.courier_lat), lng: Number(r.courier_lng), at: r.courier_loc_at } : null,
+  };
+}
+
+app.post('/api/delivery/login', asyncHandler(async (req, res) => {
+  const { code } = req.body || {};
+  const settings = await getSettings();
+  const esperado = settings.delivery_code || DELIVERY_CODE_DEFAULT;
+  if (!code || !safeEqual(sha256(String(code)), sha256(esperado))) {
+    return res.status(401).json({ error: 'Código incorreto.' });
+  }
+  const token = signToken({ role: 'delivery', exp: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+  res.json({ token });
+}));
+
+/* Pedidos para entregar hoje: "saiu" primeiro, depois "em preparação". */
+app.get('/api/delivery/orders', requireDelivery, asyncHandler(async (req, res) => {
+  const date = nowInTZ().date;
+  const { rows } = await pool.query(
+    `SELECT * FROM orders WHERE order_date = $1 AND etapa IN ('saiu','preparacao') AND status <> 'rejected'
+     ORDER BY CASE WHEN etapa = 'saiu' THEN 0 ELSE 1 END, daily_number ASC`,
+    [date]
+  );
+  res.json({ date, orders: rows.map(deliveryOrderOut) });
+}));
+
+/* Ofertas de entrega aguardando resposta do entregador + as que já foram
+   aceitas por outro entregador há pouco (para todos verem que saiu). */
+app.get('/api/delivery/offers', requireDelivery, asyncHandler(async (req, res) => {
+  const date = nowInTZ().date;
+  const { rows } = await pool.query(
+    `SELECT * FROM orders WHERE order_date = $1 AND delivery_status = 'offered' AND status = 'accepted'
+     ORDER BY daily_number ASC`,
+    [date]
+  );
+  const aceitos = await pool.query(
+    `SELECT * FROM orders WHERE order_date = $1 AND delivery_status = 'accepted' AND status = 'accepted'
+     ORDER BY daily_number ASC`,
+    [date]
+  );
+  const dezMin = 10 * 60 * 1000;
+  const taken = aceitos.rows
+    .filter((o) => o.delivery_accepted_at && (Date.now() - new Date(o.delivery_accepted_at).getTime()) < dezMin)
+    .map(deliveryOrderOut);
+  res.json({ date, offers: rows.map(deliveryOrderOut), taken });
+}));
+
+/* Entregador aceita a oferta: o pedido sai para entrega com ele. */
+app.post('/api/delivery/offers/:id/accept', requireDelivery, asyncHandler(async (req, res) => {
+  const { courierPixKey } = req.body || {};
+  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  const o = rows[0];
+  if (o.delivery_status !== 'offered') {
+    return res.status(409).json({ error: 'Essa oferta já foi aceita ou recusada.' });
+  }
+  const chave = typeof courierPixKey === 'string' && courierPixKey.trim()
+    ? courierPixKey.trim().slice(0, 77) : null;
+  const upd = await pool.query(
+    `UPDATE orders SET delivery_status = 'accepted', etapa = 'saiu',
+       courier_pix_key = COALESCE($2, courier_pix_key), delivery_accepted_at = now() WHERE id = $1 RETURNING *`,
+    [req.params.id, chave]
+  );
+  res.json(deliveryOrderOut(upd.rows[0]));
+}));
+
+/* Entregador recusa a oferta: volta para o dono decidir (ele vê "recusado" no ADM). */
+app.post('/api/delivery/offers/:id/refuse', requireDelivery, asyncHandler(async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  if (rows[0].delivery_status !== 'offered') {
+    return res.status(409).json({ error: 'Essa oferta já foi aceita ou recusada.' });
+  }
+  const upd = await pool.query(
+    `UPDATE orders SET delivery_status = 'refused' WHERE id = $1 RETURNING *`,
+    [req.params.id]
+  );
+  res.json(deliveryOrderOut(upd.rows[0]));
+}));
+
+/* Entregador chegou no endereço do cliente. */
+app.post('/api/delivery/orders/:id/arrived', requireDelivery, asyncHandler(async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  const o = rows[0];
+  if (o.etapa === 'entregue') return res.status(400).json({ error: 'Esse pedido já foi entregue.' });
+  if (!['saiu', 'preparacao'].includes(o.etapa)) {
+    return res.status(400).json({ error: 'Esse pedido ainda não saiu para entrega.' });
+  }
+  if (o.courier_arrived) return res.status(400).json({ error: 'Você já marcou que chegou.' });
+  const upd = await pool.query(
+    `UPDATE orders SET courier_arrived = TRUE WHERE id = $1 RETURNING *`,
+    [req.params.id]
+  );
+  res.json(deliveryOrderOut(upd.rows[0]));
+}));
+
+/* Entregador compartilha a localização dele durante a entrega (com permissão).
+   Se não permitir ou não tiver GPS, o resto continua funcionando normal. */
+app.post('/api/delivery/orders/:id/location', requireDelivery, asyncHandler(async (req, res) => {
+  const { lat, lng } = req.body || {};
+  const la = Number(lat), lo = Number(lng);
+  if (!Number.isFinite(la) || !Number.isFinite(lo) || la < -90 || la > 90 || lo < -180 || lo > 180) {
+    return res.status(400).json({ error: 'Localização inválida.' });
+  }
+  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  const o = rows[0];
+  if (!['saiu', 'preparacao'].includes(o.etapa) || o.status === 'delivered') {
+    return res.status(400).json({ error: 'Esse pedido não está em entrega agora.' });
+  }
+  await pool.query(
+    `UPDATE orders SET courier_lat = $2, courier_lng = $3, courier_loc_at = now() WHERE id = $1`,
+    [req.params.id, la, lo]
+  );
+  res.json({ ok: true, lat: la, lng: lo });
+}));
+
+/* Entregador confirma que recebeu o pagamento na entrega. */
+app.post('/api/delivery/orders/:id/paid', requireDelivery, asyncHandler(async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  if (rows[0].payment_status === 'paid') return res.status(400).json({ error: 'Esse pedido já está pago.' });
+  const upd = await pool.query(
+    `UPDATE orders SET payment_status = 'paid' WHERE id = $1 RETURNING *`,
+    [req.params.id]
+  );
+  res.json(deliveryOrderOut(upd.rows[0]));
+}));
+
+/* Entregador confirma que o cliente pagou a taxa de entrega. */
+app.post('/api/delivery/orders/:id/delivery-fee-paid', requireDelivery, asyncHandler(async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  const o = rows[0];
+  if (o.delivery_fee == null || !(Number(o.delivery_fee) > 0)) {
+    return res.status(400).json({ error: 'Esse pedido não tem taxa de entrega.' });
+  }
+  if (o.delivery_fee_paid) return res.status(400).json({ error: 'A taxa de entrega já foi paga.' });
+  const upd = await pool.query(
+    `UPDATE orders SET delivery_fee_paid = TRUE WHERE id = $1 RETURNING *`,
+    [req.params.id]
+  );
+  res.json(deliveryOrderOut(upd.rows[0]));
+}));
+
+/* Pré-visualização do QR do entregador (tela "Meu Pix" do app). */
+app.post('/api/delivery/qr-preview', requireDelivery, asyncHandler(async (req, res) => {
+  const { key, amount } = req.body || {};
+  if (!key || typeof key !== 'string' || !key.trim()) {
+    return res.status(400).json({ error: 'Informe sua chave Pix.' });
+  }
+  const payload = pixPayload(key.trim(), amount != null && Number(amount) > 0 ? Number(amount) : null, 'SENSHI');
+  const qrDataUrl = await QRCode.toDataURL(payload, { margin: 1, width: 280 });
+  res.json({ payload, qrDataUrl, pixKey: key.trim() });
+}));
+
+/* Entregador marca a entrega como feita. */
+app.post('/api/delivery/orders/:id/delivered', requireDelivery, asyncHandler(async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  const o = rows[0];
+  if (o.etapa === 'entregue') return res.status(400).json({ error: 'Esse pedido já foi entregue.' });
+  if (!['saiu', 'preparacao'].includes(o.etapa)) {
+    return res.status(400).json({ error: 'Esse pedido ainda não saiu para entrega.' });
+  }
+  const upd = await pool.query(
+    `UPDATE orders SET etapa = 'entregue', status = 'delivered' WHERE id = $1 RETURNING *`,
+    [req.params.id]
+  );
+  res.json(deliveryOrderOut(upd.rows[0]));
+}));
+
+/* Dono chama o entregador: define o valor da entrega e envia a oferta. */
+app.post('/api/admin/orders/:id/offer', requireAdmin, asyncHandler(async (req, res) => {
+  const { fee } = req.body || {};
+  const valor = Number(fee);
+  if (!(valor > 0)) return res.status(400).json({ error: 'Informe o valor da entrega (maior que zero).' });
+  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  const o = rows[0];
+  if (o.status !== 'accepted') {
+    return res.status(400).json({ error: 'Só dá para chamar o entregador de um pedido aceito.' });
+  }
+  if (!['none', 'refused'].includes(o.delivery_status || 'none')) {
+    return res.status(400).json({ error: 'Esse pedido já tem uma oferta em aberto ou aceita.' });
+  }
+  const upd = await pool.query(
+    `UPDATE orders SET delivery_fee = $2, delivery_status = 'offered' WHERE id = $1 RETURNING *`,
+    [req.params.id, Math.round(valor * 100) / 100]
+  );
+  res.json(orderOut(upd.rows[0]));
+}));
+
+/* ------------------------------------------------------------------ */
 /* API do ADM (com login)                                              */
 /* ------------------------------------------------------------------ */
 
@@ -463,7 +731,7 @@ app.get('/api/admin/settings', requireAdmin, asyncHandler(async (req, res) => {
 }));
 
 app.put('/api/admin/settings', requireAdmin, asyncHandler(async (req, res) => {
-  const { whatsapp, pixKey, siteUrl, storeOpen, hours, alertSound, alertSoundOn } = req.body || {};
+  const { whatsapp, pixKey, siteUrl, storeOpen, hours, alertSound, alertSoundOn, deliveryCode } = req.body || {};
   const cur = await getSettings();
   const clean = (v, fallback) => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
   const cleanHours = Array.isArray(hours) && hours.length === 7
@@ -476,10 +744,12 @@ app.put('/api/admin/settings', requireAdmin, asyncHandler(async (req, res) => {
   const mode = ['auto', 'open', 'closed'].includes(storeOpen) ? storeOpen : cur.store_open;
   const som = SONS_ALERTA_VALIDOS.includes(alertSound) ? alertSound : cur.alert_sound;
   const somOn = typeof alertSoundOn === 'boolean' ? alertSoundOn : cur.alert_sound_on;
+  const codigoEntrega = typeof deliveryCode === 'string' && deliveryCode.trim().length >= 4
+    ? deliveryCode.trim() : cur.delivery_code;
   await pool.query(
-    `UPDATE settings SET whatsapp=$1, pix_key=$2, site_url=$3, store_open=$4, hours=$5, alert_sound=$6, alert_sound_on=$7, updated_at=now() WHERE id=1`,
+    `UPDATE settings SET whatsapp=$1, pix_key=$2, site_url=$3, store_open=$4, hours=$5, alert_sound=$6, alert_sound_on=$7, delivery_code=$8, updated_at=now() WHERE id=1`,
     [clean(whatsapp, cur.whatsapp).replace(/\D/g, ''), clean(pixKey, cur.pix_key).replace(/\D/g, ''),
-     clean(siteUrl, cur.site_url), mode, JSON.stringify(cleanHours), som, somOn]
+     clean(siteUrl, cur.site_url), mode, JSON.stringify(cleanHours), som, somOn, codigoEntrega]
   );
   res.json(await getSettings());
 }));
@@ -492,6 +762,13 @@ function orderOut(r) {
     items: r.items, subtotal: Number(r.subtotal), total: Number(r.total),
     status: r.status, paymentStatus: r.payment_status, createdAt: r.created_at,
     etapa: r.etapa || 'recebido',
+    deliveryFee: r.delivery_fee != null ? Number(r.delivery_fee) : null,
+    deliveryStatus: r.delivery_status || 'none',
+    deliveryFeePaid: !!r.delivery_fee_paid,
+    courierArrived: !!r.courier_arrived,
+    courierPixKey: r.courier_pix_key || null,
+    courierLocation: (r.courier_lat != null && r.courier_lng != null)
+      ? { lat: Number(r.courier_lat), lng: Number(r.courier_lng), at: r.courier_loc_at } : null,
   };
 }
 
@@ -501,15 +778,60 @@ const ETAPAS_VALIDAS = ['recebido', 'preparacao', 'saiu', 'entregue'];
 /* Acompanhamento público: o cliente consulta o pedido pelo id (link do pedido). */
 app.get('/api/public/orders/:id', asyncHandler(async (req, res) => {
   const { rows } = await pool.query(
-    'SELECT id, daily_number, order_date, total, status, etapa, created_at FROM orders WHERE id = $1',
+    'SELECT id, daily_number, order_date, total, status, etapa, courier_arrived, delivery_fee, delivery_fee_paid, courier_pix_key, courier_lat, courier_lng, courier_loc_at, created_at FROM orders WHERE id = $1',
     [req.params.id]
   );
   if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
   const r = rows[0];
+  const settings = await getSettings();
   res.json({
     id: r.id, dailyNumber: r.daily_number, date: r.order_date,
     total: Number(r.total), totalFormatted: BRL(Number(r.total)),
-    status: r.status, etapa: r.etapa || 'recebido', createdAt: r.created_at,
+    status: r.status, etapa: r.etapa || 'recebido', courierArrived: !!r.courier_arrived,
+    deliveryFee: r.delivery_fee != null ? Number(r.delivery_fee) : null,
+    deliveryFeePaid: !!r.delivery_fee_paid,
+    courierPixKey: r.courier_pix_key || null,
+    courierLocation: (r.courier_lat != null && r.courier_lng != null)
+      ? { lat: Number(r.courier_lat), lng: Number(r.courier_lng), at: r.courier_loc_at } : null,
+    pixKey: settings.pix_key,
+    createdAt: r.created_at,
+  });
+}));
+
+/* Cliente confirma que pagou a taxa de entrega via Pix (declaração do cliente). */
+app.post('/api/public/orders/:id/delivery-fee-paid', asyncHandler(async (req, res) => {
+  const { rows } = await pool.query('SELECT id, delivery_fee, delivery_fee_paid FROM orders WHERE id = $1', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  const o = rows[0];
+  if (o.delivery_fee == null || !(Number(o.delivery_fee) > 0)) {
+    return res.status(400).json({ error: 'Esse pedido não tem taxa de entrega.' });
+  }
+  if (o.delivery_fee_paid) return res.status(400).json({ error: 'A taxa de entrega já foi paga.' });
+  await pool.query('UPDATE orders SET delivery_fee_paid = TRUE WHERE id = $1', [req.params.id]);
+  res.json({ ok: true });
+}));
+
+/* QR Code do Pix do entregador com o valor da entrega (cliente paga direto a ele). */
+app.get('/api/public/orders/:id/delivery-qr', asyncHandler(async (req, res) => {
+  const { rows } = await pool.query(
+    'SELECT id, daily_number, delivery_fee, delivery_fee_paid, courier_pix_key FROM orders WHERE id = $1',
+    [req.params.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  const o = rows[0];
+  if (o.delivery_fee == null || !(Number(o.delivery_fee) > 0)) {
+    return res.status(400).json({ error: 'Esse pedido não tem taxa de entrega.' });
+  }
+  if (o.delivery_fee_paid) return res.status(400).json({ error: 'A taxa de entrega já foi paga.' });
+  if (!o.courier_pix_key) {
+    return res.status(400).json({ error: 'O entregador ainda não cadastrou a chave Pix.' });
+  }
+  const payload = pixPayload(o.courier_pix_key, Number(o.delivery_fee), `SENSHI${o.daily_number}`);
+  const qrDataUrl = await QRCode.toDataURL(payload, { margin: 1, width: 280 });
+  res.json({
+    payload, qrDataUrl,
+    amount: Number(o.delivery_fee), amountFormatted: BRL(Number(o.delivery_fee)),
+    pixKey: o.courier_pix_key,
   });
 }));
 
@@ -809,6 +1131,7 @@ app.get('/api/admin/reports/saved', requireAdmin, asyncHandler(async (req, res) 
 /* Rotas das páginas */
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
+app.get('/entregas', (req, res) => res.sendFile(path.join(__dirname, 'public', 'entregas.html')));
 
 app.use((err, req, res, next) => {
   console.error(err);
