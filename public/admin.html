@@ -25,6 +25,7 @@
   <p class="adm-whats">Pedidos chegam no WhatsApp <b>(82) 99111-6249</b></p>
   <div class="adm-topo-acoes">
     <a id="linkCliente" class="adm-btn-vermelho" href="/" target="_blank" rel="noopener">Ver site do cliente</a>
+    <a class="adm-btn-claro" href="/entregas" target="_blank" rel="noopener">App do entregador</a>
     <button id="btnSair" class="adm-btn-claro" type="button">Sair do painel</button>
   </div>
 </header>
@@ -214,6 +215,18 @@
         </div>
         <div id="msgImp"></div>
         <p style="font-size:13px">No iPhone o Bluetooth da web não funciona — use <b>"Imprimir comanda"</b> em cada pedido (impressão normal do sistema). No Android ou no computador, o Chrome conecta a impressora térmica Bluetooth.</p>
+      </div>
+
+      <div class="cfg-card">
+        <h3>App do entregador</h3>
+        <p class="cfg-explica">O entregador abre esse link, digita o código e vê as ofertas e os pedidos para entregar.</p>
+        <div class="cfg-link-linha">
+          <input id="cfgEntregaLink" class="cfg-campo-bege" readonly>
+          <button id="btnCopiarEntregas" class="btn-copiar-pix" type="button">Copiar link</button>
+        </div>
+        <label>Código do entregador</label>
+        <input id="cfgEntrega" placeholder="Ex.: entrega123">
+        <p class="cfg-explica">Troque o código quando quiser — o código antigo para de funcionar. O botão "Salvar configurações" salva o código novo.</p>
       </div>
 
       <div id="msgCfg"></div>

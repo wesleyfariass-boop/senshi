@@ -36,15 +36,88 @@ async function atualizarAcompanhamento() {
     const r = await fetch(`/api/public/orders/${pedidoAcompanhado}`);
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || 'Pedido não encontrado.');
-    if (el) el.innerHTML = `<p><b>Pedido #${d.dailyNumber}</b> · Total: ${d.totalFormatted}</p>` + etapasHTML(d.etapa);
+    const chegou = d.courierArrived && d.etapa === 'saiu'
+      ? '<p class="chegou-msg">🛵 O entregador chegou no seu endereço!</p>' : '';
+    const loc = d.courierLocation && d.etapa === 'saiu'
+      ? `<p class="loc-msg">🛵 <a href="https://www.google.com/maps/?q=${d.courierLocation.lat},${d.courierLocation.lng}" target="_blank" rel="noopener">Ver localização do entregador</a></p>` : '';
+    let taxaHtml = '';
+    if (d.deliveryFee != null && d.deliveryFee > 0) {
+      if (d.deliveryFeePaid) {
+        taxaHtml = `<div class="taxa-entrega pago"><b>Taxa de entrega: ${BRL(d.deliveryFee)}</b><p>✓ Taxa de entrega paga. Obrigado!</p></div>`;
+      } else if (d.courierPixKey) {
+        taxaHtml = `<div class="taxa-entrega" id="blocoTaxa">
+          <b>Taxa de entrega: ${BRL(d.deliveryFee)}</b>
+          <p>Pague a entrega direto pro entregador via Pix:</p>
+          <div id="qrTaxa"><p>Carregando QR Code…</p></div>
+        </div>`;
+      } else {
+        taxaHtml = `<div class="taxa-entrega aviso"><b>Taxa de entrega: ${BRL(d.deliveryFee)}</b><p>O entregador ainda não cadastrou a chave Pix. Avise o SENSHI.</p></div>`;
+      }
+    }
+    if (el) el.innerHTML = `<p><b>Pedido #${d.dailyNumber}</b> · Total: ${d.totalFormatted}</p>` + etapasHTML(d.etapa) + chegou + loc + taxaHtml;
+    if (d.deliveryFee != null && d.deliveryFee > 0 && !d.deliveryFeePaid && d.courierPixKey) {
+      carregarQrTaxa(pedidoAcompanhado);
+    }
     if (d.etapa === 'entregue' && timerAcompanhamento) { clearInterval(timerAcompanhamento); timerAcompanhamento = null; }
   } catch (e) {
     if (el && !el.innerHTML) el.innerHTML = `<div class="erro">Não encontrei esse pedido. Confira o link.</div>`;
   }
 }
 
+/* QR Code do Pix do entregador com o valor da entrega. */
+async function carregarQrTaxa(id) {
+  const area = $('#qrTaxa');
+  if (!area) return;
+  if (qrTaxaCache && qrTaxaCache.pedidoId === id) {
+    area.innerHTML = qrTaxaCache.html;
+    ligarBotoesQrTaxa(id);
+    return;
+  }
+  try {
+    const r = await fetch(`/api/public/orders/${id}/delivery-qr`);
+    const q = await r.json();
+    if (!r.ok) throw new Error(q.error || 'Não consegui gerar o QR.');
+    const html = `<img src="${q.qrDataUrl}" alt="QR Code Pix da entrega" class="qr-taxa-img">
+      <p>Chave Pix do entregador: <b>${q.pixKey}</b></p>
+      <button class="btn" id="btnCopiarQrTaxa" type="button">Copiar código Pix</button>
+      <button class="btn verde" id="btnPagueiTaxa" type="button" style="width:100%">Já fiz o Pix da entrega</button>
+      <div id="msgTaxa"></div>`;
+    qrTaxaCache = { pedidoId: id, html, payload: q.payload };
+    if ($('#qrTaxa')) { $('#qrTaxa').innerHTML = html; ligarBotoesQrTaxa(id); }
+  } catch (e) {
+    if ($('#qrTaxa')) $('#qrTaxa').innerHTML = `<div class="erro">${e.message}</div>`;
+  }
+}
+
+function ligarBotoesQrTaxa(id) {
+  const copiar = $('#btnCopiarQrTaxa');
+  if (copiar) copiar.onclick = async () => {
+    const payload = qrTaxaCache && qrTaxaCache.payload;
+    if (!payload) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(payload);
+        $('#msgTaxa').innerHTML = '<div class="okmsg">Código Pix copiado.</div>';
+      }
+    } catch { $('#msgTaxa').innerHTML = '<div class="erro">Não consegui copiar sozinho — copie o código manualmente.</div>'; }
+  };
+  const paguei = $('#btnPagueiTaxa');
+  if (paguei) paguei.onclick = async () => {
+    try {
+      const r = await fetch(`/api/public/orders/${id}/delivery-fee-paid`, { method: 'POST' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Não consegui confirmar.');
+      qrTaxaCache = null;
+      atualizarAcompanhamento();
+    } catch (e) {
+      if ($('#msgTaxa')) $('#msgTaxa').innerHTML = `<div class="erro">${e.message}</div>`;
+    }
+  };
+}
+
 function iniciarAcompanhamento(id) {
   pedidoAcompanhado = id;
+  qrTaxaCache = null;
   if (timerAcompanhamento) clearInterval(timerAcompanhamento);
   timerAcompanhamento = setInterval(atualizarAcompanhamento, 10000);
   atualizarAcompanhamento();

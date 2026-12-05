@@ -439,6 +439,18 @@ function pedidoHTML(p) {
       <b class="pedido-total">${BRL(p.total)}</b>
     </div>
     <div class="pedido-etapa">Etapa: <b>${etapaAtual}</b></div>
+    ${p.courierArrived ? '<div class="pedido-entrega">🛵 Entregador chegou no endereço</div>' : ''}
+    ${p.courierLocation ? `<div class="pedido-entrega">🛵 <a href="https://www.google.com/maps/?q=${p.courierLocation.lat},${p.courierLocation.lng}" target="_blank" rel="noopener">Ver localização do entregador</a>${p.courierLocation.at ? ` · atualizado às ${new Date(p.courierLocation.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}</div>` : ''}
+    ${p.status === 'accepted' ? `<div class="pedido-entrega">
+      ${p.deliveryStatus === 'offered' ? `Entrega: <b>${BRL(p.deliveryFee)}</b> — aguardando o entregador…`
+        : p.deliveryStatus === 'accepted' ? `Entrega: <b>${BRL(p.deliveryFee)}</b> — aceita pelo entregador`
+        : p.deliveryStatus === 'refused' ? `Entrega: <b>${BRL(p.deliveryFee)}</b> — <span class="recusada">recusada pelo entregador</span>`
+        : ''}
+    </div>
+    ${!p.deliveryStatus || p.deliveryStatus === 'none' || p.deliveryStatus === 'refused' ? `<div class="pedido-oferta">
+      <input type="number" min="0" step="0.50" placeholder="Valor da entrega (R$)" data-taxa="${p.id}" aria-label="Valor da entrega em reais">
+      <button class="btn verde" type="button" data-chamar-entregador="${p.id}">Chamar entregador</button>
+    </div>` : ''}` : ''}
     ${p.status === 'accepted' ? `<div class="pedido-acoes-etapa">
       <button class="btn-etapa ${p.etapa === 'preparacao' ? 'atual' : ''}" data-etapa="preparacao" data-pedido="${p.id}">Em preparação</button>
       <button class="btn-etapa ${p.etapa === 'saiu' ? 'atual' : ''}" data-etapa="saiu" data-pedido="${p.id}">Saiu para entrega</button>
@@ -464,6 +476,19 @@ function ligarBotoesPedido(container) {
   container.querySelectorAll('[data-entregar]').forEach((b) => { b.onclick = () => mudarPedido(b.dataset.entregar, { status: 'delivered' }); });
   container.querySelectorAll('[data-etapa]').forEach((b) => {
     b.onclick = () => mudarPedido(b.dataset.pedido, { etapa: b.dataset.etapa });
+  });
+  container.querySelectorAll('[data-chamar-entregador]').forEach((b) => {
+    b.onclick = async () => {
+      const input = container.querySelector(`[data-taxa="${b.dataset.chamarEntregador}"]`);
+      const fee = Number((input && input.value || '').replace(',', '.'));
+      if (!(fee > 0)) { alert('Digite o valor da entrega (maior que zero).'); if (input) input.focus(); return; }
+      try {
+        await api(`/api/admin/orders/${b.dataset.chamarEntregador}/offer`, {
+          method: 'POST', body: JSON.stringify({ fee }),
+        });
+        carregarPedidos();
+      } catch (e) { alert(e.message); }
+    };
   });
   container.querySelectorAll('[data-pago]').forEach((b) => {
     b.onclick = async () => {
@@ -822,6 +847,8 @@ async function carregarConfig() {
     $('#cfgSite').value = s.site_url || '';
     $('#cfgWhatsTxt').textContent = fmtFone(s.whatsapp);
     $('#cfgPixTxt').textContent = s.pix_key || '—';
+    $('#cfgEntrega').value = s.delivery_code || 'entrega123';
+    $('#cfgEntregaLink').value = `${window.location.origin}/entregas`;
     if (s.alert_sound && SONS_ALERTA[s.alert_sound]) { somAlerta = s.alert_sound; gravarLS(LS_SOM, somAlerta); }
     if (typeof s.alert_sound_on === 'boolean') { somAlertaOn = s.alert_sound_on; gravarLS(LS_SOM_ON, somAlertaOn ? '1' : '0'); }
     renderSonsAlerta();
@@ -848,7 +875,7 @@ async function salvarConfig() {
       method: 'PUT',
       body: JSON.stringify({
         whatsapp: $('#cfgWhats').value, pixKey: $('#cfgPix').value, siteUrl: $('#cfgSite').value,
-        storeOpen: $('#cfgModo').value, hours: horas,
+        storeOpen: $('#cfgModo').value, hours: horas, deliveryCode: $('#cfgEntrega').value,
       }),
     });
     $('#msgCfg').innerHTML = '<div class="okmsg">Configurações salvas. Já valem no site do cliente.</div>';
@@ -893,6 +920,27 @@ $('#btnCopiarPix').onclick = async () => {
   $('#msgCfg').innerHTML = copiado
     ? '<div class="okmsg">Chave Pix copiada.</div>'
     : '<div class="erro">Não consegui copiar sozinho — selecione a chave Pix acima e copie manualmente.</div>';
+};
+
+/* Copiar link do app do entregador. */
+$('#btnCopiarEntregas').onclick = async () => {
+  const link = $('#cfgEntregaLink').value || '';
+  let copiado = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(link);
+      copiado = true;
+    }
+  } catch { /* tenta o fallback abaixo */ }
+  if (!copiado && document.execCommand) {
+    const t = document.createElement('textarea');
+    t.value = link; document.body.appendChild(t); t.select();
+    try { copiado = document.execCommand('copy'); } catch { /* sem cópia automática */ }
+    t.remove();
+  }
+  $('#msgCfg').innerHTML = copiado
+    ? '<div class="okmsg">Link do app do entregador copiado.</div>'
+    : '<div class="erro">Não consegui copiar sozinho — selecione o link acima e copie manualmente.</div>';
 };
 
 $('#btnTrocarSenha').onclick = async () => {

@@ -225,3 +225,111 @@ body.adm .pedido-etapa b { color: #1c1a17; }
 body.adm .pedido-acoes-etapa { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 body.adm .btn-etapa { flex: 1; background: #fffdf8; border: 2px solid #e3ddd0; color: #1c1a17; border-radius: 10px; padding: 9px 6px; font-weight: 800; font-size: 12px; cursor: pointer; white-space: nowrap; }
 body.adm .btn-etapa.atual { background: #2fbf71; border-color: #2fbf71; color: #fff; }
+
+/* ===== App do entregador (/entregas) — mesmos tokens do ADM ===== */
+body.entregas { background: #f4f1ea; color: #1c1a17; font-family: 'Archivo', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body.entregas * { letter-spacing: normal !important; word-spacing: normal; }
+body.entregas header.topo { position: static; width: calc(100% - 24px); max-width: 736px; margin: 12px auto 0; background: #fffdf8; color: #1c1a17; border: 1px solid #e3ddd0; border-radius: 14px; padding: 16px; text-align: left; box-shadow: none; }
+body.entregas header.topo h1 { font-size: 26px; font-weight: 900; color: #1c1a17; }
+body.entregas header.topo h1 .entregas-vermelho { color: #d92323; }
+body.entregas header.topo p { margin: 4px 0 0; font-size: 13px; font-weight: 700; color: #6f6a5e; }
+body.entregas .entregas-topo-linha { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+body.entregas .entregas-btn-claro { background: #efe9dd; color: #1c1a17; border: none; border-radius: 999px; padding: 10px 16px; font-weight: 700; font-size: 14px; margin: 0; flex-shrink: 0; }
+body.entregas main { max-width: 760px; padding-bottom: 40px; }
+body.entregas section.painel { background: #fffdf8; border: 1px solid #e3ddd0; }
+body.entregas .btn { background: #1c1a17; border-radius: 14px; }
+body.entregas .btn.verde { background: #2fbf71; }
+body.entregas input { border-color: #e3ddd0; border-radius: 12px; background: #fffdf8; }
+body.entregas .entregas-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 18px 0 4px; }
+body.entregas .entregas-head h2 { font-size: 22px; font-weight: 900; margin: 0; color: #1c1a17; }
+body.entregas .btn-pequeno-vermelho { background: #d92323; color: #fff; border: none; border-radius: 999px; padding: 9px 14px; font-weight: 800; font-size: 13px; white-space: nowrap; cursor: pointer; }
+body.entregas .entregas-resumo { font-size: 13px; color: #6f6a5e; margin: 0 0 10px; }
+/* Oferta de entrega — mensagem em destaque */
+body.entregas .oferta-card { background: #fffdf8; border: 2px solid #d92323; border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+body.entregas .oferta-card h2 { color: #d92323; font-weight: 900; font-size: 20px; margin: 0 0 8px; }
+body.entregas .oferta-linha { font-size: 14px; color: #1c1a17; margin: 4px 0; }
+body.entregas .oferta-valor { font-size: 18px; color: #1c1a17; margin: 10px 0; }
+body.entregas .oferta-valor b { color: #2fbf71; font-size: 22px; }
+body.entregas .oferta-acoes { display: flex; gap: 8px; margin-top: 12px; }
+body.entregas .oferta-acoes > * { flex: 1; }
+body.entregas .btn-recusar { background: #fffdf8; border: 2px solid #d92323; color: #d92323; border-radius: 10px; padding: 11px 8px; font-weight: 800; font-size: 14px; cursor: pointer; }
+body.entregas .btn-aceitar { background: #2fbf71; border: 2px solid #2fbf71; color: #fff; border-radius: 10px; padding: 11px 8px; font-weight: 800; font-size: 14px; cursor: pointer; }
+/* Cartão de entrega */
+body.entregas .entrega-card { background: #fffdf8; border: 1px solid #e3ddd0; border-radius: 14px; padding: 14px; margin-bottom: 10px; }
+body.entregas .entrega-card.saiu { border: 2px solid #d92323; }
+body.entregas .entrega-linha1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+body.entregas .entrega-num { font-size: 30px; font-weight: 900; }
+body.entregas .entrega-pilula { flex-shrink: 0; font-size: 11px; font-weight: 800; color: #fff; border-radius: 999px; padding: 3px 9px; text-transform: uppercase; background: #8a8578; }
+body.entregas .entrega-pilula.saiu { background: #d92323; }
+body.entregas .entrega-minha { display: inline-block; background: #2fbf71; color: #fff; font-size: 12px; font-weight: 800; border-radius: 999px; padding: 4px 10px; margin-top: 8px; }
+body.entregas .entrega-linha2 { font-size: 13px; color: #6f6a5e; margin-top: 4px; }
+body.entregas .entrega-itens { margin-top: 10px; }
+body.entregas .entrega-item { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; padding: 2px 0; }
+body.entregas .entrega-endereco { font-size: 13px; color: #6f6a5e; margin-top: 8px; }
+body.entregas .entrega-rodape { display: flex; align-items: center; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+body.entregas .entrega-pag { background: #efe9dd; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; color: #6f6a5e; }
+body.entregas .entrega-total { margin-left: auto; font-size: 16px; font-weight: 800; }
+body.entregas .entrega-acoes { display: flex; gap: 8px; margin-top: 12px; }
+body.entregas .entrega-acoes > * { flex: 1; }
+body.entregas .entrega-btn-whats { display: flex; align-items: center; justify-content: center; background: #fffdf8; border: 2px solid #2fbf71; color: #2fbf71; border-radius: 10px; padding: 11px 8px; font-weight: 800; font-size: 14px; text-decoration: none; }
+body.entregas .entrega-btn-mapa { display: flex; align-items: center; justify-content: center; background: #1c1a17; border: 2px solid #1c1a17; color: #fff; border-radius: 10px; padding: 11px 8px; font-weight: 800; font-size: 14px; text-decoration: none; }
+body.entregas .entrega-btn-entregue { width: 100%; margin-top: 8px; }
+body.entregas .entrega-vazio { background: #fffdf8; border: 1px solid #e3ddd0; border-radius: 14px; padding: 20px; text-align: center; }
+body.entregas .entrega-vazio p { font-size: 13px; color: #6f6a5e; margin: 6px 0 0; }
+/* Link "App do entregador" no ADM (Configurações) */
+body.adm #aba-config .cfg-entregas-link { display: inline-block; background: #d92323; color: #fff; border-radius: 999px; padding: 10px 16px; font-weight: 800; font-size: 14px; text-decoration: none; }
+/* Oferta de entrega no cartão do pedido (ADM) */
+body.adm .pedido-entrega { font-size: 13px; color: #6f6a5e; margin-top: 10px; }
+body.adm .pedido-entrega b { color: #1c1a17; }
+body.adm .pedido-entrega .recusada { color: #d92323; font-weight: 800; }
+body.adm .pedido-oferta { display: flex; gap: 8px; margin-top: 10px; align-items: stretch; }
+body.adm .pedido-oferta input { flex: 1; margin: 0; }
+body.adm .pedido-oferta .btn { margin: 0; white-space: nowrap; }
+
+/* Botão "Cheguei no cliente" e "Finalizar corrida" (app do entregador) */
+body.entregas .entrega-btn-cheguei { width: 100%; margin-top: 8px; background: #d92323; color: #fff; }
+body.entregas .entrega-chegou { display: inline-block; background: #2fbf71; color: #fff; font-size: 13px; font-weight: 800; border-radius: 999px; padding: 6px 12px; margin-top: 10px; }
+body.entregas .entrega-btn-entregue { width: 100%; margin-top: 8px; }
+/* Pagamento na entrega */
+body.entregas .entrega-pagamento { border-radius: 12px; padding: 12px; margin-top: 12px; font-size: 15px; }
+body.entregas .entrega-pagamento.areceber { background: #fff3e0; border: 2px solid #e65100; color: #1c1a17; }
+body.entregas .entrega-pagamento.areceber b { font-size: 20px; }
+body.entregas .entrega-pagamento.pago { background: #e8f5e9; border: 2px solid #2fbf71; color: #1c1a17; font-weight: 700; }
+body.entregas .entrega-btn-pago { width: 100%; margin-top: 8px; }
+/* Mensagem "entregador chegou" no acompanhamento do cliente */
+.chegou-msg { background: #e8f5e9; border: 1px solid #a5d6a7; border-radius: 10px; padding: 10px 12px; font-size: 14px; font-weight: 700; margin: 10px 0 0; }
+
+/* Tela "Meu Pix" do entregador */
+body.entregas .meupix-card { background: #fffdf8; border: 1px solid #e3ddd0; border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+body.entregas .meupix-card h3 { margin: 0 0 8px; font-size: 17px; font-weight: 800; color: #1c1a17; }
+body.entregas .meupix-card p { font-size: 13px; color: #6f6a5e; margin: 0 0 8px; }
+body.entregas .meupix-card label { display: block; font-size: 13px; font-weight: 700; margin: 10px 0 4px; color: #1c1a17; }
+body.entregas .meupix-card .btn { width: 100%; }
+body.entregas #pixQrArea { text-align: center; margin-top: 12px; }
+body.entregas #pixQrArea img { width: 220px; height: 220px; border: 1px solid #e3ddd0; border-radius: 12px; background: #fff; }
+body.entregas .pix-chave-txt { font-size: 13px; color: #6f6a5e; margin: 8px 0; text-align: center; }
+body.entregas .pix-chave-txt b { color: #1c1a17; }
+/* Taxa de entrega no cartão do entregador */
+body.entregas .entrega-taxa { border-radius: 12px; padding: 12px; margin-top: 12px; font-size: 14px; }
+body.entregas .entrega-taxa.aguardando { background: #fff3e0; border: 2px solid #e65100; color: #1c1a17; }
+body.entregas .entrega-taxa.pago { background: #e8f5e9; border: 2px solid #2fbf71; color: #1c1a17; font-weight: 700; }
+body.entregas .entrega-btn-taxa { width: 100%; margin-top: 8px; background: #2fbf71; color: #fff; }
+/* Taxa de entrega + QR na tela do cliente */
+.taxa-entrega { background: #fff; border: 2px solid #e65100; border-radius: 14px; padding: 16px; margin-top: 14px; }
+.taxa-entrega.pago { border-color: #2fbf71; background: #e8f5e9; }
+.taxa-entrega.aviso { border-color: #d8c8b8; background: #fff8f0; }
+.taxa-entrega p { font-size: 14px; margin: 8px 0 0; }
+.taxa-entrega .qr-taxa-img { display: block; width: 220px; height: 220px; margin: 12px auto; border: 1px solid #eee0d0; border-radius: 12px; background: #fff; }
+.taxa-entrega .btn { margin-top: 8px; }
+
+/* Localização do entregador + ofertas tomadas */
+body.entregas .loc-status { font-size: 13px; color: #6f6a5e; margin: 0 0 10px; }
+body.entregas .oferta-tomada { background: #efe9dd; border: 1px solid #e3ddd0; border-radius: 12px; padding: 12px; margin-bottom: 10px; font-size: 14px; color: #6f6a5e; }
+body.entregas .oferta-card.nova { animation: oferta-pulso 1.2s ease-in-out infinite; }
+@keyframes oferta-pulso {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(217, 35, 35, 0); }
+  50% { box-shadow: 0 0 0 4px rgba(217, 35, 35, 0.25); }
+}
+/* Localização do entregador no acompanhamento do cliente */
+.loc-msg { background: #fff; border: 1px solid #eee0d0; border-radius: 10px; padding: 10px 12px; font-size: 14px; font-weight: 700; margin: 10px 0 0; }
+.loc-msg a { color: #d92323; }

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Entregas — SENSHI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body class="entregas">
+<header class="topo entregas-topo">
+  <div class="entregas-topo-linha">
+    <div>
+      <h1><span class="marca">SENSHI</span> <span class="entregas-vermelho">ENTREGAS</span></h1>
+      <p>Pedidos para entregar</p>
+    </div>
+    <button id="btnSairEntregas" class="entregas-btn-claro hidden" type="button">Sair</button>
+  </div>
+</header>
+
+<main>
+  <section class="painel" id="telaCodigo">
+    <h2 style="margin-top:0">Entrar nas entregas</h2>
+    <p style="font-size:14px;color:#6f6a5e">Digite o código do entregador que o SENSHI te passou.</p>
+    <label>Código do entregador</label>
+    <input id="codigo" type="password" placeholder="Código do entregador" autocomplete="current-password">
+    <div id="erroCodigo"></div>
+    <button id="btnEntrar" class="btn verde" style="width:100%" type="button">Entrar</button>
+  </section>
+
+  <div id="areaEntregas" class="hidden">
+    <div class="meupix-card" id="secaoMeuPix">
+      <h3>Meu Pix</h3>
+      <p>Cadastre sua chave Pix uma vez. É ela que aparece pro cliente no final da corrida, pra ele pagar a entrega direto pra você.</p>
+      <label>Chave Pix (ou cole o código Pix copia-e-cola)</label>
+      <input id="pixChave" placeholder="Ex.: 82991111111, CPF ou e-mail">
+      <button id="btnSalvarPix" class="btn verde" type="button">Salvar e gerar QR</button>
+      <div id="pixMsg"></div>
+      <div id="pixQrArea" class="hidden">
+        <img id="pixQrImg" alt="QR Code do seu Pix">
+        <p class="pix-chave-txt">Chave: <b id="pixChaveTxt"></b></p>
+        <button id="btnCopiarPixEntrega" class="btn" type="button">Copiar código Pix</button>
+      </div>
+    </div>
+
+    <div id="listaOfertas"></div>
+    <p id="locStatus" class="loc-status"></p>
+    <div class="entregas-head">
+      <h2>Pedidos para entregar</h2>
+      <button id="btnAtualizar" class="btn-pequeno-vermelho" type="button">Atualizar</button>
+    </div>
+    <p id="resumoEntregas" class="entregas-resumo"></p>
+    <div id="listaEntregas"><p>Carregando…</p></div>
+  </div>
+</main>
+
+<script src="/entregas.js"></script>
+</body>
+</html>
