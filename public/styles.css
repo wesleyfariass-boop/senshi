@@ -2,7 +2,7 @@
 body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #fff8f0; color: #221a14; }
 a { color: inherit; }
 header.topo { background: #111; color: #fff; padding: 16px; text-align: center; position: sticky; top: 0; z-index: 5; }
-header.topo h1 { margin: 0; font-size: 28px; letter-spacing: 2px; }
+header.topo h1 { margin: 0; font-size: 28px; letter-spacing: normal; word-spacing: normal; }
 header.topo p { margin: 4px 0 0; font-size: 13px; color: #ffd9a0; }
 .status { display: inline-block; margin-top: 8px; padding: 5px 12px; border-radius: 20px; font-size: 13px; font-weight: 700; background: #2e7d32; color: #fff; }
 .status.fechado { background: #b71c1c; }
