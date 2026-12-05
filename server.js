@@ -419,6 +419,7 @@ async function initDb() {
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_id INTEGER;
     ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS featured BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS etapa TEXT NOT NULL DEFAULT 'recebido';
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS fulfillment TEXT NOT NULL DEFAULT 'entrega';
     ALTER TABLE couriers ADD COLUMN IF NOT EXISTS last_seen TIMESTAMPTZ;
   `);
 
@@ -499,9 +500,12 @@ app.post('/api/public/orders', asyncHandler(async (req, res) => {
     return res.status(403).json({ error: `A loja está fechada agora. ${st.reason}.` });
   }
 
-  const { customer, items, paymentMethod, pixConfirmed, changeFor } = req.body || {};
-  if (!customer || !customer.name || !customer.phone || !customer.address) {
-    return res.status(400).json({ error: 'Informe nome, WhatsApp e endereço.' });
+  const { customer, items, paymentMethod, pixConfirmed, changeFor, fulfillment } = req.body || {};
+  const modo = fulfillment === 'retirada' ? 'retirada' : 'entrega';
+  if (!customer || !customer.name || !customer.phone || (modo === 'entrega' && !customer.address)) {
+    return res.status(400).json({ error: modo === 'retirada'
+      ? 'Informe nome e WhatsApp.'
+      : 'Informe nome, WhatsApp e endereço.' });
   }
   if (!Array.isArray(items) || !items.length) {
     return res.status(400).json({ error: 'Escolha pelo menos um item.' });
@@ -547,12 +551,12 @@ app.post('/api/public/orders', asyncHandler(async (req, res) => {
     const inserted = await client.query(
       `INSERT INTO orders
          (daily_number, order_date, customer_name, customer_phone, customer_address,
-          payment_method, pix_confirmed, change_for, items, subtotal, total, status, payment_status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'new',$12)
+          payment_method, pix_confirmed, change_for, items, subtotal, total, status, payment_status, fulfillment)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'new',$12,$13)
        RETURNING id, daily_number, created_at`,
-      [dailyNumber, now.date, customer.name.trim(), customer.phone.trim(), customer.address.trim(),
+      [dailyNumber, now.date, customer.name.trim(), customer.phone.trim(), (customer.address || '').trim(),
        method, method === 'pix', changeFor ? Number(changeFor) : null,
-       JSON.stringify(orderItems), total, total, method === 'pix' ? 'paid' : 'pending']
+       JSON.stringify(orderItems), total, total, method === 'pix' ? 'paid' : 'pending', modo]
     );
     await client.query('COMMIT');
     res.status(201).json({
@@ -561,6 +565,7 @@ app.post('/api/public/orders', asyncHandler(async (req, res) => {
       total,
       totalFormatted: BRL(total),
       date: now.date,
+      fulfillment: modo,
       whatsapp: settings.whatsapp,
       message: `Pedido #${dailyNumber} recebido!`,
     });
@@ -614,6 +619,7 @@ function deliveryOrderOut(r) {
     paymentMethod: r.payment_method, paymentStatus: r.payment_status,
     items: r.items, total: Number(r.total),
     etapa: r.etapa || 'recebido',
+    fulfillment: r.fulfillment || 'entrega',
     deliveryFee: r.delivery_fee != null ? Number(r.delivery_fee) : null,
     deliveryStatus: r.delivery_status || 'none',
     deliveryFeePaid: !!r.delivery_fee_paid,
@@ -740,11 +746,13 @@ app.put('/api/delivery/me', requireDelivery, asyncHandler(async (req, res) => {
   res.json({ courier: courierPublic(rows[0]) });
 }));
 
-/* Pedidos para entregar hoje: "saiu" primeiro, depois "em preparação". */
+/* Pedidos para entregar hoje: "saiu" primeiro, depois "em preparação".
+   Retirada não aparece aqui — não é entrega. */
 app.get('/api/delivery/orders', requireDelivery, asyncHandler(async (req, res) => {
   const date = nowInTZ().date;
   const { rows } = await pool.query(
     `${PEDIDO_COM_ENTREGADOR} WHERE o.order_date = $1 AND o.etapa IN ('saiu','preparacao') AND o.status <> 'rejected'
+     AND (o.fulfillment IS NULL OR o.fulfillment = 'entrega')
      ORDER BY CASE WHEN o.etapa = 'saiu' THEN 0 ELSE 1 END, o.daily_number ASC`,
     [date]
   );
@@ -757,11 +765,13 @@ app.get('/api/delivery/offers', requireDelivery, asyncHandler(async (req, res) =
   const date = nowInTZ().date;
   const { rows } = await pool.query(
     `${PEDIDO_COM_ENTREGADOR} WHERE o.order_date = $1 AND o.delivery_status = 'offered' AND o.status = 'accepted'
+     AND (o.fulfillment IS NULL OR o.fulfillment = 'entrega')
      ORDER BY o.daily_number ASC`,
     [date]
   );
   const aceitos = await pool.query(
     `${PEDIDO_COM_ENTREGADOR} WHERE o.order_date = $1 AND o.delivery_status = 'accepted' AND o.status = 'accepted'
+     AND (o.fulfillment IS NULL OR o.fulfillment = 'entrega')
      ORDER BY o.daily_number ASC`,
     [date]
   );
@@ -911,6 +921,9 @@ app.post('/api/admin/orders/:id/offer', requireAdmin, asyncHandler(async (req, r
   const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
   if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
   const o = rows[0];
+  if (o.fulfillment === 'retirada') {
+    return res.status(400).json({ error: 'Pedido de retirada não precisa de entregador — o cliente busca no local.' });
+  }
   if (o.status !== 'accepted') {
     return res.status(400).json({ error: 'Só dá para chamar o entregador de um pedido aceito.' });
   }
@@ -988,6 +1001,7 @@ function orderOut(r) {
     items: r.items, subtotal: Number(r.subtotal), total: Number(r.total),
     status: r.status, paymentStatus: r.payment_status, createdAt: r.created_at,
     etapa: r.etapa || 'recebido',
+    fulfillment: r.fulfillment || 'entrega',
     deliveryFee: r.delivery_fee != null ? Number(r.delivery_fee) : null,
     deliveryStatus: r.delivery_status || 'none',
     deliveryFeePaid: !!r.delivery_fee_paid,
@@ -1086,7 +1100,8 @@ app.get('/api/public/orders/:id', asyncHandler(async (req, res) => {
   res.json({
     id: r.id, dailyNumber: r.daily_number, date: r.order_date,
     total: Number(r.total), totalFormatted: BRL(Number(r.total)),
-    status: r.status, etapa: r.etapa || 'recebido', courierArrived: !!r.courier_arrived,
+    status: r.status, etapa: r.etapa || 'recebido', fulfillment: r.fulfillment || 'entrega',
+    courierArrived: !!r.courier_arrived,
     deliveryFee: r.delivery_fee != null ? Number(r.delivery_fee) : null,
     deliveryFeePaid: !!r.delivery_fee_paid,
     courierPixKey: r.courier_pix_key || null,
