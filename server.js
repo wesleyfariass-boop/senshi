@@ -1178,9 +1178,12 @@ app.patch('/api/admin/orders/:id', requireAdmin, asyncHandler(async (req, res) =
 app.post('/api/admin/orders', requireAdmin, asyncHandler(async (req, res) => {
   const settings = await getSettings();
   const now = nowInTZ();
-  const { customer, items, paymentMethod } = req.body || {};
-  if (!customer || !customer.name || !Array.isArray(items) || !items.length) {
-    return res.status(400).json({ error: 'Informe o cliente e os itens.' });
+  const { customer, items, paymentMethod, fulfillment } = req.body || {};
+  const modo = fulfillment === 'retirada' ? 'retirada' : 'entrega';
+  if (!customer || !customer.name || !customer.phone || (modo === 'entrega' && !customer.address) || !Array.isArray(items) || !items.length) {
+    return res.status(400).json({ error: modo === 'retirada'
+      ? 'Informe o cliente (nome e WhatsApp) e os itens.'
+      : 'Informe o cliente (nome, WhatsApp e endereço) e os itens.' });
   }
   const method = ['pix', 'dinheiro', 'credito', 'debito'].includes(paymentMethod) ? paymentMethod : 'dinheiro';
   const ids = [...new Set(items.map((i) => String(i.id)))];
@@ -1205,10 +1208,10 @@ app.post('/api/admin/orders', requireAdmin, asyncHandler(async (req, res) => {
     const dailyNumber = max.rows[0].n + 1;
     const inserted = await client.query(
       `INSERT INTO orders (daily_number, order_date, customer_name, customer_phone, customer_address,
-        payment_method, pix_confirmed, items, subtotal, total, status, payment_status)
-       VALUES ($1,$2,$3,$4,$5,$6,FALSE,$7,$8,$9,'accepted','pending') RETURNING *`,
+        payment_method, pix_confirmed, items, subtotal, total, status, payment_status, fulfillment)
+       VALUES ($1,$2,$3,$4,$5,$6,FALSE,$7,$8,$9,'accepted','pending',$10) RETURNING *`,
       [dailyNumber, now.date, customer.name.trim(), (customer.phone || '').trim(), (customer.address || '').trim(),
-       method, JSON.stringify(orderItems), total, total]
+       method, JSON.stringify(orderItems), total, total, modo]
     );
     await client.query('COMMIT');
     res.status(201).json(orderOut(inserted.rows[0]));
