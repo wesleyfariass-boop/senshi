@@ -69,3 +69,86 @@ td, th { padding: 8px 4px; border-bottom: 1px solid #eee; text-align: left; }
   #print-area { position: absolute; left: 0; top: 0; width: 100%; padding: 10px; }
 }
 #print-area { font-family: monospace; }
+
+/* ===== ADM — aparência do ADM antigo (só vale dentro do ADM) ===== */
+body.adm { background: #f4f1ea; color: #1c1a17; font-family: 'Archivo', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body.adm * { letter-spacing: normal !important; word-spacing: normal; }
+body.adm header.topo { position: static; width: calc(100% - 24px); max-width: 736px; margin: 12px auto 0; background: #fffdf8; color: #1c1a17; border: 1px solid #e3ddd0; border-radius: 14px; padding: 16px; text-align: left; box-shadow: none; }
+body.adm header.topo h1 { font-size: 26px; font-weight: 900; color: #1c1a17; }
+body.adm header.topo h1 .adm-vermelho { color: #d92323; }
+body.adm .adm-topo-linha { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+body.adm .adm-status-txt { margin: 4px 0 0; font-size: 13px; font-weight: 700; color: #6f6a5e; }
+body.adm .adm-status-txt.fechado { color: #d92323; }
+body.adm .toggle-loja { display: flex; align-items: center; gap: 8px; flex-shrink: 0; border: none; border-radius: 999px; padding: 8px 14px 8px 8px; font-weight: 800; font-size: 13px; color: #fff; background: #8a8578; margin: 0; }
+body.adm .toggle-loja.on { background: #2fbf71; }
+body.adm .toggle-loja .toggle-bola { width: 22px; height: 22px; border-radius: 50%; background: #fff; }
+body.adm .adm-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+body.adm .adm-stat { background: #efe9dd; border-radius: 14px; padding: 12px; }
+body.adm .adm-stat span { display: block; font-size: 12px; font-weight: 700; color: #6f6a5e; }
+body.adm .adm-stat b { font-size: 22px; font-weight: 800; color: #1c1a17; }
+body.adm .adm-whats { margin: 12px 0 0; font-size: 14px; color: #6f6a5e; }
+body.adm .adm-whats b { color: #1c1a17; }
+body.adm .adm-topo-acoes { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+body.adm .adm-btn-vermelho { display: inline-block; background: #d92323; color: #fff; border-radius: 999px; padding: 10px 16px; font-weight: 800; font-size: 14px; text-decoration: none; }
+body.adm .adm-btn-claro { background: #efe9dd; color: #1c1a17; border: none; border-radius: 999px; padding: 10px 16px; font-weight: 700; font-size: 14px; margin: 0; }
+body.adm section.painel { background: #fffdf8; border: 1px solid #e3ddd0; }
+body.adm .btn { background: #1c1a17; border-radius: 14px; }
+body.adm .btn.verde { background: #2fbf71; }
+body.adm .btn.vermelho { background: #d92323; }
+body.adm input, body.adm select, body.adm textarea { border-color: #e3ddd0; border-radius: 12px; background: #fffdf8; }
+body.adm .item { background: #fffdf8; border-color: #e3ddd0; }
+body.adm .kpi { background: #fffdf8; border-color: #e3ddd0; }
+body.adm .kpi span { color: #6f6a5e; }
+body.adm h2.titulo-secao { font-size: 22px; font-weight: 900; margin: 0 0 10px; color: #1c1a17; }
+body.adm h3 { font-weight: 800; }
+/* Barra inferior de navegação */
+body.adm nav.abas { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: space-around; background: #fffdf8; border-top: 1px solid #e3ddd0; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); overflow: visible; gap: 0; }
+body.adm nav.abas button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: none; border-radius: 0; padding: 4px 6px; font-size: 11px; font-weight: 700; color: #6f6a5e; }
+body.adm nav.abas button svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+body.adm nav.abas button.ativo { background: none; color: #d92323; }
+body.adm .badge-novos { position: absolute; top: -2px; right: 2px; min-width: 18px; height: 18px; border-radius: 9px; background: #d92323; color: #fff; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; padding: 0 5px; }
+/* Pedidos */
+body.adm .pedidos-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 6px 0 4px; }
+body.adm .pedidos-head h2 { font-size: 22px; font-weight: 900; margin: 0; color: #1c1a17; }
+body.adm .btn-registrar { background: #d92323; color: #fff; border: none; border-radius: 999px; padding: 9px 14px; font-weight: 800; font-size: 13px; white-space: nowrap; cursor: pointer; }
+body.adm .secao-titulo { font-size: 12px; font-weight: 800; text-transform: uppercase; color: #6f6a5e; margin: 18px 0 8px; }
+body.adm .secao-titulo.vermelho { color: #d92323; }
+body.adm .pedido { background: #fffdf8; border: 1px solid #e3ddd0; border-left: none; border-radius: 14px; padding: 14px; margin-bottom: 10px; box-shadow: none; }
+body.adm .pedido.novo { border: 2px solid #d92323; }
+body.adm .pedido.recusado { opacity: .7; }
+body.adm .pedido-linha1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 16px; }
+body.adm .pill-status { flex-shrink: 0; font-size: 11px; font-weight: 800; color: #fff; border-radius: 999px; padding: 3px 9px; text-transform: uppercase; }
+body.adm .pill-status.novo { background: #d92323; }
+body.adm .pill-status.aceito { background: #2fbf71; }
+body.adm .pill-status.recusado { background: #8a8578; }
+body.adm .pedido-linha2 { font-size: 13px; color: #6f6a5e; margin-top: 4px; }
+body.adm .pedido-itens { margin-top: 10px; }
+body.adm .pedido-item { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; padding: 2px 0; }
+body.adm .pedido-endereco { font-size: 13px; color: #6f6a5e; margin-top: 8px; }
+body.adm .pedido-rodape { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+body.adm .pill-pag { background: #efe9dd; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; color: #6f6a5e; }
+body.adm .pedido-total { margin-left: auto; font-size: 16px; font-weight: 800; }
+body.adm .pedido-acoes { display: flex; gap: 8px; margin-top: 12px; }
+body.adm .pedido-acoes > * { flex: 1; }
+body.adm .btn-recusar { background: #fffdf8; border: 2px solid #d92323; color: #d92323; border-radius: 10px; padding: 11px 8px; font-weight: 800; font-size: 14px; cursor: pointer; }
+body.adm .btn-aceitar { background: #2fbf71; border: 2px solid #2fbf71; color: #fff; border-radius: 10px; padding: 11px 8px; font-weight: 800; font-size: 14px; cursor: pointer; }
+body.adm .btn-entregue { background: #1c1a17; border: 2px solid #1c1a17; color: #fff; border-radius: 10px; padding: 11px 8px; font-weight: 800; font-size: 14px; cursor: pointer; }
+body.adm .btn-whats { display: flex; align-items: center; justify-content: center; background: #fffdf8; border: 2px solid #2fbf71; color: #2fbf71; border-radius: 10px; padding: 11px 8px; font-weight: 800; font-size: 14px; text-decoration: none; }
+body.adm .pedido-acoes-sec { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+body.adm .btn-sec { background: #efe9dd; border: 1px solid #e3ddd0; color: #1c1a17; border-radius: 999px; padding: 7px 11px; font-size: 12px; font-weight: 700; cursor: pointer; }
+/* Modal de pedido novo */
+body.adm .modal-alerta { position: fixed; inset: 0; z-index: 50; background: rgba(28, 26, 23, .55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+body.adm .modal-alerta-card { background: #fffdf8; border: 2px solid #d92323; border-radius: 14px; padding: 20px; max-width: 420px; width: 100%; }
+body.adm .modal-alerta-card h2 { color: #d92323; font-weight: 900; font-size: 22px; margin: 0 0 8px; text-align: center; }
+body.adm .modal-alerta-card p, body.adm #alertaDetalhes { font-size: 14px; color: #1c1a17; }
+body.adm .link-depois { display: block; margin: 12px auto 0; background: none; border: none; color: #6f6a5e; font-size: 13px; text-decoration: underline; cursor: pointer; }
+/* Caixa */
+body.adm .caixa-card { background: #fffdf8; border: 1px solid #e3ddd0; border-radius: 14px; padding: 16px; }
+body.adm .caixa-rotulo { font-size: 13px; color: #6f6a5e; font-weight: 700; }
+body.adm .caixa-total { display: block; font-size: 34px; font-weight: 900; margin: 4px 0; }
+body.adm .caixa-sub { font-size: 13px; color: #6f6a5e; margin: 0 0 14px; }
+body.adm .pag-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 14px; }
+body.adm .pag-row > span { width: 70px; font-weight: 700; }
+body.adm .pag-row > b { width: 90px; text-align: right; }
+body.adm .pag-bar { flex: 1; height: 10px; background: #efe9dd; border-radius: 999px; overflow: hidden; }
+body.adm .pag-bar i { display: block; height: 100%; background: #2fbf71; border-radius: 999px; }

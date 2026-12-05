@@ -70,10 +70,54 @@ async function carregarStatus() {
   try {
     const s = await api('/api/public/store');
     const el = $('#statusLoja');
-    el.textContent = s.open ? 'Loja aberta' : `Loja fechada · ${s.openReason}`;
+    el.textContent = s.open ? 'Loja aberta — recebendo pedidos' : 'Loja fechada — pedidos pausados';
     el.classList.toggle('fechado', !s.open);
+    window._lojaAberta = !!s.open;
+    window._lojaModo = s.storeOpen || 'auto';
+    const tg = $('#toggleLoja');
+    if (tg) {
+      tg.classList.toggle('on', !!s.open);
+      tg.classList.toggle('off', !s.open);
+      tg.classList.remove('hidden');
+      $('#toggleLojaTxt').textContent = s.open ? 'ABERTA' : 'FECHADA';
+    }
   } catch { /* mantém o último status */ }
 }
+
+/* Toggle do cabeçalho: alterna entre Aberta e Fechada (modo manual). */
+$('#toggleLoja').onclick = async () => {
+  if (!token) return;
+  try {
+    const s = await api('/api/admin/settings');
+    const novoModo = window._lojaAberta ? 'closed' : 'open';
+    await api('/api/admin/settings', {
+      method: 'PUT',
+      body: JSON.stringify({
+        whatsapp: s.whatsapp, pixKey: s.pix_key, siteUrl: s.site_url || '',
+        storeOpen: novoModo, hours: s.hours,
+      }),
+    });
+    const sel = $('#cfgModo');
+    if (sel) sel.value = novoModo;
+    carregarStatus();
+  } catch (e) { alert(e.message); }
+};
+
+/* Botões do modal de pedido novo. */
+$('#btnAlertaDepois').onclick = () => $('#alertaNovo').classList.add('hidden');
+$('#btnAlertaAceitar').onclick = async () => {
+  const id = window._alertaPedidoId;
+  if (!id) return;
+  $('#alertaNovo').classList.add('hidden');
+  await mudarPedido(id, { status: 'accepted' });
+};
+$('#btnAlertaRecusar').onclick = async () => {
+  const id = window._alertaPedidoId;
+  if (!id) return;
+  if (!confirm('Recusar este pedido?')) return;
+  $('#alertaNovo').classList.add('hidden');
+  await mudarPedido(id, { status: 'rejected' });
+};
 
 function comandaHTML(p) {
   const linhas = p.items.map((i) => `${i.qty}x ${i.name} — ${BRL(i.price * i.qty)}`).join('<br>');
@@ -101,19 +145,37 @@ function baixarComanda(p) {
 }
 
 const STATUS_TXT = { new: 'Novo', accepted: 'Aceito', rejected: 'Recusado', delivered: 'Entregue' };
+const PAG_TXT = { pix: 'Pix', dinheiro: 'Dinheiro', credito: 'Crédito', debito: 'Débito' };
 
 function pedidoHTML(p) {
-  return `<div class="pedido ${p.status === 'accepted' ? 'aceito' : p.status === 'delivered' ? 'entregue' : p.status === 'rejected' ? 'recusado' : ''}">
-    <div class="num">#${p.dailyNumber}</div>
-    <div><b>${p.customer.name}</b> · ${p.customer.phone}<br>${p.customer.address}</div>
-    <ul>${p.items.map((i) => `<li>${i.qty}x ${i.name} — ${BRL(i.price * i.qty)}</li>`).join('')}</ul>
-    <div><b>Total: ${BRL(p.total)}</b> · ${p.paymentMethod} · ${p.paymentStatus === 'paid' ? 'Pago' : 'A receber'} · ${STATUS_TXT[p.status] || p.status}</div>
-    <div>
-      ${p.status === 'new' ? `<button class="btn pequeno verde" data-aceitar="${p.id}">Aceitar pedido</button><button class="btn pequeno vermelho" data-recusar="${p.id}">Recusar pedido</button>` : ''}
-      ${p.status === 'accepted' ? `<button class="btn pequeno" data-entregar="${p.id}">Marcar como entregue</button>` : ''}
-      <button class="btn pequeno" data-pago="${p.id}">${p.paymentStatus === 'paid' ? 'Voltar para a receber' : 'Marcar como pago'}</button>
-      <button class="btn pequeno" data-imprimir="${p.id}">Imprimir comanda</button>
-      <button class="btn pequeno" data-baixar="${p.id}">Baixar comanda .txt</button>
+  const hora = p.createdAt ? new Date(p.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+  const badge = p.status === 'new' ? '<span class="pill-status novo">NOVO</span>'
+    : p.status === 'accepted' ? '<span class="pill-status aceito">ACEITO</span>'
+    : p.status === 'delivered' ? '<span class="pill-status aceito">ENTREGUE</span>'
+    : '<span class="pill-status recusado">RECUSADO</span>';
+  const fone = (p.customer.phone || '').replace(/\D/g, '');
+  const msgWhats = encodeURIComponent(`Olá, ${p.customer.name}! Aqui é o SENSHI — seu pedido #${p.dailyNumber} (${BRL(p.total)}) foi aceito. Obrigado!`);
+  const linkWhats = `https://wa.me/55${fone}?text=${msgWhats}`;
+  const classe = p.status === 'new' ? 'novo' : p.status === 'accepted' ? 'aceito' : p.status === 'delivered' ? 'entregue' : 'recusado';
+  return `<div class="pedido ${classe}">
+    <div class="pedido-linha1"><b>#${p.dailyNumber} · ${p.customer.name}</b>${badge}</div>
+    <div class="pedido-linha2">${hora ? `${hora} · ` : ''}${p.customer.phone}</div>
+    <div class="pedido-itens">${p.items.map((i) => `<div class="pedido-item"><span>${i.qty}x ${i.name}</span><b>${BRL(i.price * i.qty)}</b></div>`).join('')}</div>
+    <div class="pedido-endereco">${p.customer.address}</div>
+    <div class="pedido-rodape">
+      <span class="pill-pag">${PAG_TXT[p.paymentMethod] || p.paymentMethod}</span>
+      <span class="pill-pag">${p.paymentStatus === 'paid' ? 'PAGO' : 'PENDENTE'}</span>
+      <b class="pedido-total">${BRL(p.total)}</b>
+    </div>
+    <div class="pedido-acoes">
+      ${p.status === 'new' ? `<button class="btn-recusar" data-recusar="${p.id}">✕ Recusar pedido</button><button class="btn-aceitar" data-aceitar="${p.id}">✓ Aceitar pedido</button>` : ''}
+      ${p.status === 'accepted' ? `<button class="btn-entregue" data-entregar="${p.id}">Marcar entregue</button><a class="btn-whats" href="${linkWhats}" target="_blank" rel="noopener">Enviar pro WhatsApp</a>` : ''}
+      ${p.status === 'delivered' ? `<a class="btn-whats" href="${linkWhats}" target="_blank" rel="noopener">Enviar pro WhatsApp</a>` : ''}
+    </div>
+    <div class="pedido-acoes-sec">
+      <button class="btn-sec" data-pago="${p.id}">${p.paymentStatus === 'paid' ? 'Voltar para a receber' : 'Marcar como pago'}</button>
+      <button class="btn-sec" data-imprimir="${p.id}">Imprimir comanda</button>
+      <button class="btn-sec" data-baixar="${p.id}">Baixar comanda .txt</button>
     </div>
   </div>`;
 }
@@ -156,13 +218,26 @@ async function carregarPedidos() {
     const data = await api(`/api/admin/orders?date=${$('#dataPedidos').value || hojeISO()}`);
     window._pedidos = data.orders;
     const el = $('#listaPedidos');
-    el.innerHTML = data.orders.length ? data.orders.map(pedidoHTML).join('') : '<p>Nenhum pedido neste dia.</p>';
-    ligarBotoesPedido(el);
     const novos = data.orders.filter((p) => p.status === 'new');
+    const aceitos = data.orders.filter((p) => p.status === 'accepted' || p.status === 'delivered');
+    const recusados = data.orders.filter((p) => p.status === 'rejected');
+    let html = '';
+    if (novos.length) html += `<h3 class="secao-titulo vermelho">NOVOS — ESPERANDO SUA RESPOSTA (${novos.length})</h3>` + novos.map(pedidoHTML).join('');
+    if (aceitos.length) html += `<h3 class="secao-titulo">ACEITOS E ENTREGUES</h3>` + aceitos.map(pedidoHTML).join('');
+    if (recusados.length) html += `<h3 class="secao-titulo">RECUSADOS</h3>` + recusados.map(pedidoHTML).join('');
+    el.innerHTML = html || '<p>Nenhum pedido neste dia.</p>';
+    ligarBotoesPedido(el);
+    const badge = $('#badgeNovos');
+    if (badge) {
+      badge.textContent = String(novos.length);
+      badge.classList.toggle('hidden', !novos.length);
+    }
     const maxId = data.orders.length ? Math.max(...data.orders.map((p) => p.id)) : 0;
     if (ultimoPedidoId && maxId > ultimoPedidoId && novos.length) {
       const p = data.orders.find((x) => x.id === maxId);
+      window._alertaPedidoId = p.id;
       $('#alertaTxt').textContent = `Pedido #${p.dailyNumber} — ${p.customer.name} · ${BRL(p.total)}.`;
+      $('#alertaDetalhes').innerHTML = `${p.items.map((i) => `${i.qty}x ${i.name} — ${BRL(i.price * i.qty)}`).join('<br>')}<br>${p.customer.address} · ${PAG_TXT[p.paymentMethod] || p.paymentMethod}`;
       $('#alertaNovo').classList.remove('hidden');
       try { new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=').play().catch(() => {}); } catch { /* sem som */ }
       if (navigator.vibrate) navigator.vibrate(200);
@@ -235,12 +310,23 @@ $('#btnAddItem').onclick = async () => {
 async function carregarCaixa() {
   try {
     const c = await api(`/api/admin/cash?date=${hojeISO()}`);
+    const sv = $('#statVendido');
+    if (sv) sv.textContent = BRL(c.total);
+    const sp = $('#statPedidos');
+    if (sp) sp.textContent = String(c.orderCount);
+    const metodos = [['pix', 'Pix'], ['dinheiro', 'Dinheiro'], ['credito', 'Crédito'], ['debito', 'Débito']];
+    const max = Math.max(0, ...metodos.map(([k]) => Number(c.byPayment[k] || 0)));
     $('#kpisCaixa').innerHTML = `
-      <div class="kpi"><b>${BRL(c.total)}</b><span>Total vendido hoje</span></div>
-      <div class="kpi"><b>${c.orderCount}</b><span>Pedidos</span></div>
-      <div class="kpi"><b>${BRL(c.amountToReceive)}</b><span>Valor a receber</span></div>
-      <div class="kpi"><b>${BRL(c.paid)}</b><span>Já recebido</span></div>
-      ${Object.entries(c.byPayment).map(([k, v]) => `<div class="kpi"><b>${BRL(v)}</b><span>${k}</span></div>`).join('')}`;
+      <div class="caixa-card">
+        <span class="caixa-rotulo">Total de vendas do dia</span>
+        <b class="caixa-total">${BRL(c.total)}</b>
+        <p class="caixa-sub">${c.orderCount} pedido${c.orderCount === 1 ? '' : 's'} hoje · A receber ${BRL(c.amountToReceive)} · Já recebido ${BRL(c.paid)}</p>
+        ${metodos.map(([k, nome]) => {
+          const v = Number(c.byPayment[k] || 0);
+          const pct = max > 0 ? Math.round((v / max) * 100) : 0;
+          return `<div class="pag-row"><span>${nome}</span><div class="pag-bar"><i style="width:${pct}%"></i></div><b>${BRL(v)}</b></div>`;
+        }).join('')}
+      </div>`;
     const el = $('#listaCaixa');
     el.innerHTML = c.allOrders.length ? c.allOrders.map(pedidoHTML).join('') : '<p>Nenhum pedido hoje.</p>';
     ligarBotoesPedido(el);
@@ -378,6 +464,7 @@ function carregarTudo() {
   carregarStatus();
   carregarPedidos();
   carregarCardapio();
+  carregarCaixa();
 }
 
 if (token) {
