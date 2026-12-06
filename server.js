@@ -611,6 +611,19 @@ async function requireDelivery(req, res, next) {
   next();
 }
 
+/* Oferta para o entregador: SÓ o lugar da entrega e o valor da taxa.
+   Nada de cliente, itens, total do pedido ou pagamento — isso só aparece
+   na corrida depois que ele aceita. */
+function deliveryOfferOut(r) {
+  return {
+    id: r.id, dailyNumber: r.daily_number, date: r.order_date,
+    address: r.customer_address || '',
+    deliveryFee: r.delivery_fee != null ? Number(r.delivery_fee) : null,
+    deliveryStatus: r.delivery_status || 'none',
+    fulfillment: r.fulfillment || 'entrega',
+  };
+}
+
 /* Só o necessário para entregar — sem dados do ADM. */
 function deliveryOrderOut(r) {
   return {
@@ -778,8 +791,8 @@ app.get('/api/delivery/offers', requireDelivery, asyncHandler(async (req, res) =
   const dezMin = 10 * 60 * 1000;
   const taken = aceitos.rows
     .filter((o) => o.delivery_accepted_at && (Date.now() - new Date(o.delivery_accepted_at).getTime()) < dezMin)
-    .map(deliveryOrderOut);
-  res.json({ date, offers: rows.map(deliveryOrderOut), taken });
+    .map(deliveryOfferOut);
+  res.json({ date, offers: rows.map(deliveryOfferOut), taken });
 }));
 
 /* Entregador aceita a oferta: o pedido sai para entrega com ele. */
