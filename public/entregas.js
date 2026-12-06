@@ -338,14 +338,14 @@ async function cadastrar() {
   }
 }
 
-/* Oferta: mensagem em destaque para aceitar ou recusar. */
+/* Oferta: só o lugar da entrega e o valor da taxa, para aceitar ou
+   recusar. Nada de cliente, itens, total do pedido ou pagamento —
+   isso só aparece na corrida depois que o entregador aceita. */
 function ofertaHTML(o) {
   return `<div class="oferta-card nova">
     <h2>🛵 Novo pedido para entrega!</h2>
-    <p class="oferta-linha">Pedido <b>#${o.dailyNumber}</b> — ${esc(o.customer.address)}</p>
-    <p class="oferta-linha">Cliente: ${esc(o.customer.name)} · ${esc(o.customer.phone)}</p>
+    <p class="oferta-linha">📍 ${esc(o.address || '')}</p>
     <p class="oferta-valor">Valor da entrega: <b>${BRL(o.deliveryFee)}</b></p>
-    <p class="oferta-linha">Pedido: ${BRL(o.total)} · ${PAGAMENTO[o.paymentMethod] || o.paymentMethod} · ${o.paymentStatus === 'paid' ? 'Pago' : 'A receber'}</p>
     <div class="oferta-acoes">
       <button class="btn-recusar" data-recusar-oferta="${o.id}" type="button">✕ Recusar</button>
       <button class="btn-aceitar" data-aceitar-oferta="${o.id}" type="button">✓ Aceitar</button>
