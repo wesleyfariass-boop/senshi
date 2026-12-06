@@ -416,6 +416,7 @@ async function initDb() {
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_loc_at TIMESTAMPTZ;
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_accepted_at TIMESTAMPTZ;
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_arrived BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_collected BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS courier_id INTEGER;
     ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS featured BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS etapa TEXT NOT NULL DEFAULT 'recebido';
@@ -611,9 +612,9 @@ async function requireDelivery(req, res, next) {
   next();
 }
 
-/* Oferta para o entregador: SÓ o lugar da entrega e o valor da taxa.
-   Nada de cliente, itens, total do pedido ou pagamento — isso só aparece
-   na corrida depois que ele aceita. */
+/* Oferta para o entregador: o lugar da entrega + o valor da entrega,
+   para aceitar ou recusar. Nada de cliente, itens, quantidade, valor
+   do pedido ou pagamento — só o lugar e a taxa. */
 function deliveryOfferOut(r) {
   return {
     id: r.id, dailyNumber: r.daily_number, date: r.order_date,
@@ -624,23 +625,30 @@ function deliveryOfferOut(r) {
   };
 }
 
-/* Só o necessário para entregar — sem dados do ADM. */
+/* Só o necessário para entregar: corrida, rota e dados do cliente.
+   Nada de itens, valores do pedido ou pagamento — o entregador não vê
+   informações do pedido. Exceção: depois que ele chega no endereço e o
+   pagamento é dinheiro, ele vê quanto tem que receber (pedido e entrega
+   separados) em cashToReceive — e só nesse momento. */
 function deliveryOrderOut(r) {
+  const isCash = r.payment_method === 'dinheiro';
+  const cashPending = isCash && r.payment_status !== 'paid';
   return {
     id: r.id, dailyNumber: r.daily_number, date: r.order_date,
     customer: { name: r.customer_name, phone: r.customer_phone, address: r.customer_address },
-    paymentMethod: r.payment_method, paymentStatus: r.payment_status,
-    items: r.items, total: Number(r.total),
     etapa: r.etapa || 'recebido',
     fulfillment: r.fulfillment || 'entrega',
-    deliveryFee: r.delivery_fee != null ? Number(r.delivery_fee) : null,
     deliveryStatus: r.delivery_status || 'none',
-    deliveryFeePaid: !!r.delivery_fee_paid,
     courierArrived: !!r.courier_arrived,
-    courierPixKey: r.courier_pix_key || null,
-    courierLocation: (r.courier_lat != null && r.courier_lng != null)
-      ? { lat: Number(r.courier_lat), lng: Number(r.courier_lng), at: r.courier_loc_at } : null,
-    courier: courierFromRow(r, false),
+    courierCollected: !!r.courier_collected,
+    cashPaid: isCash && r.payment_status === 'paid',
+    cashToReceive: (r.courier_arrived && cashPending)
+      ? {
+          orderTotal: Number(r.total),
+          deliveryFee: r.delivery_fee != null ? Number(r.delivery_fee) : 0,
+          total: Number(r.total) + (r.delivery_fee != null ? Number(r.delivery_fee) : 0),
+        }
+      : null,
   };
 }
 
@@ -759,15 +767,22 @@ app.put('/api/delivery/me', requireDelivery, asyncHandler(async (req, res) => {
   res.json({ courier: courierPublic(rows[0]) });
 }));
 
-/* Pedidos para entregar hoje: "saiu" primeiro, depois "em preparação".
-   Retirada não aparece aqui — não é entrega. */
+/* Corridas do entregador logado: SÓ as que ELE aceitou.
+   Nada aparece antes de o dono chamar o entregador ("Chamar entregador"),
+   e a corrida de outro entregador não aparece.
+   Conta cadastrada: filtra pelo courier_id. Código compartilhado (sem
+   identidade de quem está usando): só corridas já aceitas e em andamento. */
 app.get('/api/delivery/orders', requireDelivery, asyncHandler(async (req, res) => {
   const date = nowInTZ().date;
+  const params = [date];
+  let filtroCourier = `AND o.delivery_status = 'accepted'`;
+  if (req.courierId) { filtroCourier = `AND o.courier_id = $${params.length + 1}`; params.push(req.courierId); }
   const { rows } = await pool.query(
     `${PEDIDO_COM_ENTREGADOR} WHERE o.order_date = $1 AND o.etapa IN ('saiu','preparacao') AND o.status <> 'rejected'
      AND (o.fulfillment IS NULL OR o.fulfillment = 'entrega')
+     ${filtroCourier}
      ORDER BY CASE WHEN o.etapa = 'saiu' THEN 0 ELSE 1 END, o.daily_number ASC`,
-    [date]
+    params
   );
   res.json({ date, orders: rows.map(deliveryOrderOut) });
 }));
@@ -833,11 +848,19 @@ app.post('/api/delivery/offers/:id/refuse', requireDelivery, asyncHandler(async 
   res.json(deliveryOrderOut(upd.rows[0]));
 }));
 
+/* Só o entregador que aceitou a corrida pode agir nela. No código
+   compartilhado não há identidade de quem está usando, então não dá
+   para filtrar — nesse caso a ação é permitida. */
+function podeAgirNaCorrida(req, o) {
+  return !req.courierId || !o.courier_id || Number(o.courier_id) === Number(req.courierId);
+}
+
 /* Entregador chegou no endereço do cliente. */
 app.post('/api/delivery/orders/:id/arrived', requireDelivery, asyncHandler(async (req, res) => {
   const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
   if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
   const o = rows[0];
+  if (!podeAgirNaCorrida(req, o)) return res.status(403).json({ error: 'Essa corrida é de outro entregador.' });
   if (o.etapa === 'entregue') return res.status(400).json({ error: 'Esse pedido já foi entregue.' });
   if (!['saiu', 'preparacao'].includes(o.etapa)) {
     return res.status(400).json({ error: 'Esse pedido ainda não saiu para entrega.' });
@@ -845,6 +868,22 @@ app.post('/api/delivery/orders/:id/arrived', requireDelivery, asyncHandler(async
   if (o.courier_arrived) return res.status(400).json({ error: 'Você já marcou que chegou.' });
   const upd = await pool.query(
     `UPDATE orders SET courier_arrived = TRUE WHERE id = $1 RETURNING *`,
+    [req.params.id]
+  );
+  res.json(deliveryOrderOut(upd.rows[0]));
+}));
+
+/* Entregador confirma que coletou o pedido na loja do SENSHI. */
+app.post('/api/delivery/orders/:id/collected', requireDelivery, asyncHandler(async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  const o = rows[0];
+  if (!podeAgirNaCorrida(req, o)) return res.status(403).json({ error: 'Essa corrida é de outro entregador.' });
+  if (o.etapa === 'entregue') return res.status(400).json({ error: 'Esse pedido já foi entregue.' });
+  if (o.delivery_status !== 'accepted') return res.status(400).json({ error: 'Essa corrida ainda não foi aceita.' });
+  if (o.courier_collected) return res.status(400).json({ error: 'Você já marcou que coletou o pedido.' });
+  const upd = await pool.query(
+    `UPDATE orders SET courier_collected = TRUE WHERE id = $1 RETURNING *`,
     [req.params.id]
   );
   res.json(deliveryOrderOut(upd.rows[0]));
@@ -861,6 +900,7 @@ app.post('/api/delivery/orders/:id/location', requireDelivery, asyncHandler(asyn
   const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
   if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
   const o = rows[0];
+  if (!podeAgirNaCorrida(req, o)) return res.status(403).json({ error: 'Essa corrida é de outro entregador.' });
   if (!['saiu', 'preparacao'].includes(o.etapa) || o.status === 'delivered') {
     return res.status(400).json({ error: 'Esse pedido não está em entrega agora.' });
   }
@@ -875,6 +915,7 @@ app.post('/api/delivery/orders/:id/location', requireDelivery, asyncHandler(asyn
 app.post('/api/delivery/orders/:id/paid', requireDelivery, asyncHandler(async (req, res) => {
   const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
   if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
+  if (!podeAgirNaCorrida(req, rows[0])) return res.status(403).json({ error: 'Essa corrida é de outro entregador.' });
   if (rows[0].payment_status === 'paid') return res.status(400).json({ error: 'Esse pedido já está pago.' });
   const upd = await pool.query(
     `UPDATE orders SET payment_status = 'paid' WHERE id = $1 RETURNING *`,
@@ -888,6 +929,7 @@ app.post('/api/delivery/orders/:id/delivery-fee-paid', requireDelivery, asyncHan
   const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
   if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
   const o = rows[0];
+  if (!podeAgirNaCorrida(req, o)) return res.status(403).json({ error: 'Essa corrida é de outro entregador.' });
   if (o.delivery_fee == null || !(Number(o.delivery_fee) > 0)) {
     return res.status(400).json({ error: 'Esse pedido não tem taxa de entrega.' });
   }
@@ -915,6 +957,7 @@ app.post('/api/delivery/orders/:id/delivered', requireDelivery, asyncHandler(asy
   const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
   if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
   const o = rows[0];
+  if (!podeAgirNaCorrida(req, o)) return res.status(403).json({ error: 'Essa corrida é de outro entregador.' });
   if (o.etapa === 'entregue') return res.status(400).json({ error: 'Esse pedido já foi entregue.' });
   if (!['saiu', 'preparacao'].includes(o.etapa)) {
     return res.status(400).json({ error: 'Esse pedido ainda não saiu para entrega.' });
@@ -1019,6 +1062,7 @@ function orderOut(r) {
     deliveryStatus: r.delivery_status || 'none',
     deliveryFeePaid: !!r.delivery_fee_paid,
     courierArrived: !!r.courier_arrived,
+    courierCollected: !!r.courier_collected,
     courierPixKey: r.courier_pix_key || null,
     courierLocation: (r.courier_lat != null && r.courier_lng != null)
       ? { lat: Number(r.courier_lat), lng: Number(r.courier_lng), at: r.courier_loc_at } : null,
@@ -1068,7 +1112,7 @@ app.get('/api/admin/couriers/:id', requireAdmin, asyncHandler(async (req, res) =
      FROM orders WHERE courier_id = $1 AND etapa = 'entregue' AND order_date = $2`, [c.id, hoje]);
   const atual = await pool.query(
     `SELECT id, daily_number, order_date, customer_name, customer_phone, customer_address,
-            total, etapa, delivery_fee, courier_arrived, status
+            total, etapa, delivery_fee, courier_arrived, courier_collected, status
      FROM orders WHERE courier_id = $1 AND etapa IN ('preparacao','saiu') AND status = 'accepted'
      ORDER BY order_date DESC, daily_number DESC LIMIT 1`, [c.id]);
   const a = atual.rows[0];
@@ -1081,7 +1125,7 @@ app.get('/api/admin/couriers/:id', requireAdmin, asyncHandler(async (req, res) =
       customer: { name: a.customer_name, phone: a.customer_phone, address: a.customer_address },
       total: Number(a.total), etapa: a.etapa,
       deliveryFee: a.delivery_fee != null ? Number(a.delivery_fee) : null,
-      courierArrived: !!a.courier_arrived, status: a.status,
+      courierArrived: !!a.courier_arrived, courierCollected: !!a.courier_collected, status: a.status,
     } : null,
   });
 }));
