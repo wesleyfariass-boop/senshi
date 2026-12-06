@@ -7,7 +7,6 @@ const $ = (s) => document.querySelector(s);
 const LS_TOKEN = 'senshi_entrega_token';
 const LS_MINHAS = 'senshi_minhas_entregas';
 const BRL = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-const PAGAMENTO = { pix: 'Pix', dinheiro: 'Dinheiro', credito: 'Crédito', debito: 'Débito' };
 const ETAPA_TXT = { preparacao: 'Em preparação', saiu: 'Saiu para entrega', entregue: 'Entregue', recebido: 'Recebido' };
 
 let token = localStorage.getItem(LS_TOKEN) || '';
@@ -338,14 +337,14 @@ async function cadastrar() {
   }
 }
 
-/* Oferta: só o lugar da entrega e o valor da taxa, para aceitar ou
-   recusar. Nada de cliente, itens, total do pedido ou pagamento —
-   isso só aparece na corrida depois que o entregador aceita. */
+/* Oferta: o lugar da entrega + o valor da entrega, para aceitar ou
+   recusar. Nada de cliente, itens, quantidade, valor do pedido ou
+   pagamento. */
 function ofertaHTML(o) {
   return `<div class="oferta-card nova">
     <h2>🛵 Novo pedido para entrega!</h2>
     <p class="oferta-linha">📍 ${esc(o.address || '')}</p>
-    <p class="oferta-valor">Valor da entrega: <b>${BRL(o.deliveryFee)}</b></p>
+    <p class="oferta-valor">💰 Valor da entrega: <b>${BRL(o.deliveryFee)}</b></p>
     <div class="oferta-acoes">
       <button class="btn-recusar" data-recusar-oferta="${o.id}" type="button">✕ Recusar</button>
       <button class="btn-aceitar" data-aceitar-oferta="${o.id}" type="button">✓ Aceitar</button>
@@ -353,6 +352,10 @@ function ofertaHTML(o) {
   </div>`;
 }
 
+/* Corrida: só a corrida, a rota e os dados do cliente (nome, endereço
+   e telefone). Nada de itens, valor do pedido ou pagamento — exceto no
+   fim, se o pagamento for dinheiro: aí ele vê quanto tem que receber,
+   pedido e entrega separados. */
 function cardEntrega(o) {
   const minhas = minhasEntregas();
   const ehMinha = minhas.includes(o.id);
@@ -362,45 +365,36 @@ function cardEntrega(o) {
   const mapa = MINHA_POS
     ? `https://www.google.com/maps/dir/?api=1&origin=${MINHA_POS.lat},${MINHA_POS.lng}&destination=${encodeURIComponent(destino)}&travelmode=driving`
     : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(destino);
-  const itens = (o.items || []).map((i) => `<div class="entrega-item"><span>${i.qty}x ${esc(i.name)}</span><b>${BRL(i.price * i.qty)}</b></div>`).join('');
-  const taxa = o.deliveryFee != null ? `<span class="entrega-pag">Entrega ${BRL(o.deliveryFee)}</span>` : '';
+  const dinheiro = o.cashToReceive
+    ? `<div class="entrega-dinheiro">
+      <b>💰 Receber em dinheiro</b>
+      <div>Pedido: <b>${BRL(o.cashToReceive.orderTotal)}</b></div>
+      <div>Entrega: <b>${BRL(o.cashToReceive.deliveryFee)}</b></div>
+      <div class="entrega-dinheiro-total">Total a receber: <b>${BRL(o.cashToReceive.total)}</b></div>
+    </div>
+    <button class="btn verde entrega-btn-recebi" data-recebi="${o.id}" type="button">💰 Recebi o pagamento</button>`
+    : '';
+  const recebido = o.cashPaid ? '<div class="entrega-coletado">✓ Dinheiro recebido</div>' : '';
   return `<article class="entrega-card ${o.etapa === 'saiu' ? 'saiu' : ''}">
     <div class="entrega-linha1"><span class="entrega-num">#${o.dailyNumber}</span><span class="entrega-pilula ${o.etapa === 'saiu' ? 'saiu' : ''}">${ETAPA_TXT[o.etapa] || o.etapa}</span></div>
     ${ehMinha ? '<div class="entrega-minha">★ Minha entrega</div>' : ''}
     <div class="entrega-linha2">👤 ${esc(o.customer.name)}</div>
     <div class="entrega-telefone">📞 <a href="tel:+${tel}">${fmtFoneEntrega(o.customer.phone)}</a></div>
-    <div class="entrega-itens">${itens}</div>
     <div class="entrega-endereco">📍 ${esc(o.customer.address)}</div>
-    <div class="entrega-rodape">
-      <span class="entrega-pag">${PAGAMENTO[o.paymentMethod] || o.paymentMethod}</span>
-      <span class="entrega-pag">${o.paymentStatus === 'paid' ? 'Pago' : 'A receber'}</span>
-      ${taxa}
-      <span class="entrega-total">${BRL(o.total)}</span>
-    </div>
     <div class="entrega-acoes">
       <a class="entrega-btn-ligar" href="tel:+${tel}">📞 Ligar</a>
       <a class="entrega-btn-whats" href="https://wa.me/${fone}" target="_blank" rel="noopener">WhatsApp</a>
       <a class="entrega-btn-mapa" href="${mapa}" target="_blank" rel="noopener">Abrir no mapa</a>
     </div>
-    <div class="entrega-pagamento ${o.paymentStatus === 'paid' ? 'pago' : 'areceber'}">
-      ${o.paymentStatus === 'paid'
-        ? `✓ Já pago — ${PAGAMENTO[o.paymentMethod] || o.paymentMethod}`
-        : `A receber: <b>${BRL(o.total)}</b> · ${(PAGAMENTO[o.paymentMethod] || o.paymentMethod)} na entrega`}
-    </div>
-    ${o.paymentStatus !== 'paid'
-      ? `<button class="btn verde entrega-btn-pago" data-pago="${o.id}" type="button">💰 Pagamento recebido</button>`
-      : ''}
-    ${o.deliveryFee != null ? `<div class="entrega-taxa ${o.deliveryFeePaid ? 'pago' : 'aguardando'}">
-      ${o.deliveryFeePaid
-        ? '✓ Taxa de entrega paga pelo cliente'
-        : `⏳ Taxa de entrega: ${BRL(o.deliveryFee)} — aguardando o cliente pagar`}
-    </div>` : ''}
-    ${o.deliveryFee != null && !o.deliveryFeePaid
-      ? `<button class="btn entrega-btn-taxa" data-taxa-paga="${o.id}" type="button">✓ Cliente pagou a entrega</button>`
-      : ''}
-    ${!o.courierArrived
-      ? `<button class="btn entrega-btn-cheguei" data-cheguei="${o.id}" type="button">📍 Cheguei no cliente</button>`
-      : `<div class="entrega-chegou">✓ Cheguei no endereço</div>
+    ${!o.courierCollected
+      ? `<div class="entrega-retirar">🏪 Retirar pedido na loja</div>
+    <button class="btn verde entrega-btn-coletado" data-coletado="${o.id}" type="button">📦 Pedido coletado</button>`
+      : !o.courierArrived
+        ? `<div class="entrega-coletado">✓ Pedido coletado</div>
+    <button class="btn entrega-btn-cheguei" data-cheguei="${o.id}" type="button">📍 Cheguei no cliente</button>`
+        : `<div class="entrega-chegou">✓ Cheguei no endereço</div>
+    ${dinheiro}
+    ${recebido}
     <button class="btn verde entrega-btn-entregue" data-entregue="${o.id}" type="button">🏁 Finalizar corrida</button>`}
   </article>`;
 }
@@ -450,26 +444,7 @@ async function responderOferta(id, acao, btn) {
   }
 }
 
-/* Minhas corridas: quantas corridas o entregador já fez (hoje e no total)
-   e quanto já ganhou com as taxas das corridas finalizadas.
-   Só aparece para conta cadastrada — no código compartilhado não dá
-   para saber quem é o entregador. */
-async function carregarStats() {
-  const secao = $('#secaoMinhasCorridas');
-  if (!secao) return;
-  if (!MEU_CADASTRO) { secao.classList.add('hidden'); return; }
-  try {
-    const d = await api('/api/delivery/stats');
-    $('#statCorridasHoje').textContent = String(d.corridasHoje || 0);
-    $('#statGanhosHoje').textContent = BRL(d.ganhosHoje || 0);
-    $('#statCorridasTotal').textContent = String(d.corridasTotal || 0);
-    $('#statGanhosTotal').textContent = BRL(d.ganhosTotal || 0);
-    secao.classList.remove('hidden');
-  } catch { /* stats não podem bloquear as entregas */ }
-}
-
 async function carregarPedidos() {
-  carregarStats();
   try {
     const d = await api('/api/delivery/orders');
     const lista = d.orders || [];
@@ -484,8 +459,8 @@ async function carregarPedidos() {
       : '<div class="entrega-vazio"><b>Nenhum pedido para entregar</b><p>Quando um pedido sair para entrega, ele aparece aqui.</p></div>';
     document.querySelectorAll('[data-entregue]').forEach((b) => { b.onclick = () => marcarEntregue(b.dataset.entregue, b); });
     document.querySelectorAll('[data-cheguei]').forEach((b) => { b.onclick = () => marcarCheguei(b.dataset.cheguei, b); });
-    document.querySelectorAll('[data-pago]').forEach((b) => { b.onclick = () => marcarPago(b.dataset.pago, b); });
-    document.querySelectorAll('[data-taxa-paga]').forEach((b) => { b.onclick = () => marcarTaxaPaga(b.dataset.taxaPaga, b); });
+    document.querySelectorAll('[data-coletado]').forEach((b) => { b.onclick = () => marcarColetado(b.dataset.coletado, b); });
+    document.querySelectorAll('[data-recebi]').forEach((b) => { b.onclick = () => marcarRecebi(b.dataset.recebi, b); });
   } catch (e) {
     if (/401|Código|inválido/i.test(e.message)) {
       token = '';
@@ -503,6 +478,32 @@ async function carregarTudo() {
   await carregarPedidos();
 }
 
+async function marcarColetado(id, btn) {
+  btn.disabled = true;
+  btn.textContent = 'Salvando…';
+  try {
+    await api(`/api/delivery/orders/${id}/collected`, { method: 'POST' });
+    await carregarTudo();
+  } catch (e) {
+    alert(e.message);
+    btn.disabled = false;
+    btn.textContent = '📦 Pedido coletado';
+  }
+}
+
+async function marcarRecebi(id, btn) {
+  btn.disabled = true;
+  btn.textContent = 'Salvando…';
+  try {
+    await api(`/api/delivery/orders/${id}/paid`, { method: 'POST' });
+    await carregarTudo();
+  } catch (e) {
+    alert(e.message);
+    btn.disabled = false;
+    btn.textContent = '💰 Recebi o pagamento';
+  }
+}
+
 async function marcarCheguei(id, btn) {
   btn.disabled = true;
   btn.textContent = 'Salvando…';
@@ -516,44 +517,9 @@ async function marcarCheguei(id, btn) {
   }
 }
 
-async function marcarPago(id, btn) {
-  if (!confirm('Confirmar que você recebeu o pagamento dessa entrega?')) return;
-  btn.disabled = true;
-  btn.textContent = 'Salvando…';
-  try {
-    await api(`/api/delivery/orders/${id}/paid`, { method: 'POST' });
-    await carregarTudo();
-  } catch (e) {
-    alert(e.message);
-    btn.disabled = false;
-    btn.textContent = '💰 Pagamento recebido';
-  }
-}
-
-async function marcarTaxaPaga(id, btn) {
-  btn.disabled = true;
-  btn.textContent = 'Salvando…';
-  try {
-    await api(`/api/delivery/orders/${id}/delivery-fee-paid`, { method: 'POST' });
-    await carregarTudo();
-  } catch (e) {
-    alert(e.message);
-    btn.disabled = false;
-    btn.textContent = '✓ Cliente pagou a entrega';
-  }
-}
-
 async function marcarEntregue(id, btn) {
   const o = ULTIMAS_ENTREGAS.find((x) => String(x.id) === String(id));
-  let resumo = `Finalizar corrida #${o ? o.dailyNumber : id}?`;
-  if (o) {
-    resumo += `\nTaxa de entrega: ${o.deliveryFee != null ? BRL(o.deliveryFee) : '—'}`;
-    resumo += `\nTotal do pedido: ${BRL(o.total)} — ${o.paymentStatus === 'paid' ? 'Já pago' : 'A receber do cliente'}`;
-    if (o.deliveryFee != null) {
-      resumo += `\nTaxa de entrega: ${o.deliveryFeePaid ? 'paga pelo cliente' : 'ainda não paga'}`;
-    }
-  }
-  if (!confirm(resumo)) return;
+  if (!confirm(`Finalizar corrida #${o ? o.dailyNumber : id}?`)) return;
   btn.disabled = true;
   btn.textContent = 'Salvando…';
   try {

@@ -150,6 +150,13 @@ function imprimirComanda(p) {
   $('#print-area').innerHTML = comandaHTML(p);
   window.print();
 }
+/* Depois de imprimir, limpa a área de impressão para o relatório ou a
+   comanda não ficar visível no fim da tela. Na tela ela já fica escondida
+   (display:none fora do @media print); isso só limpa o conteúdo velho. */
+window.addEventListener('afterprint', () => {
+  const pa = document.getElementById('print-area');
+  if (pa) pa.innerHTML = '';
+});
 function baixarComanda(p) {
   const txt = `SENSHI — PEDIDO #${p.dailyNumber}\n${p.date}\n\n` +
     p.items.map((i) => `${i.qty}x ${i.name} — ${BRL(i.price * i.qty)}`).join('\n') +
@@ -451,6 +458,7 @@ function pedidoHTML(p) {
     </div>
     <div class="pedido-etapa">Etapa: <b>${etapaAtual}</b></div>
     ${p.courierArrived ? '<div class="pedido-entrega">🛵 Entregador chegou no endereço</div>' : ''}
+    ${p.courierCollected ? '<div class="pedido-entrega">📦 Pedido coletado na loja</div>' : ''}
     ${p.courierLocation ? `<div class="pedido-entrega">🛵 <a href="https://www.google.com/maps/?q=${p.courierLocation.lat},${p.courierLocation.lng}" target="_blank" rel="noopener">Ver localização do entregador</a>${p.courierLocation.at ? ` · atualizado às ${new Date(p.courierLocation.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}</div>` : ''}
     ${p.status === 'accepted' && !isRetirada ? `<div class="pedido-entrega">
       ${p.deliveryStatus === 'offered' ? `Entrega: <b>${BRL(p.deliveryFee)}</b> — aguardando o entregador…`
@@ -1017,7 +1025,7 @@ function renderPerfilDiv(id) {
     ${corrida ? `<div class="perfil-corrida"><b>Corrida atual: Pedido #${corrida.dailyNumber}</b><br>
       ${esc(corrida.customer.name)} — ${esc(corrida.customer.address)}<br>
       Etapa: <b>${etapaTxt[corrida.etapa] || corrida.etapa}</b> · Taxa: <b>${BRL(corrida.deliveryFee || 0)}</b> · Total do pedido: ${BRL(corrida.total)}
-      ${corrida.courierArrived ? '<br>🛵 Chegou no endereço' : ''}</div>`
+      ${corrida.courierArrived ? '<br>🛵 Chegou no endereço' : ''}${corrida.courierCollected ? '<br>📦 Pedido coletado na loja' : ''}</div>`
     : '<div class="perfil-corrida">Sem corrida no momento.</div>'}
     <div class="perfil-acoes">
       <a class="btn verde" href="tel:+55${foneDig}">📞 Ligar</a>

@@ -74,12 +74,12 @@ nav.abas button.ativo { background: #111; color: #fff; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 td, th { padding: 8px 4px; border-bottom: 1px solid #eee; text-align: left; }
 .horas { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 6px; align-items: center; margin-bottom: 6px; }
+#print-area { display: none; font-family: monospace; }
 @media print {
   body * { visibility: hidden; }
   #print-area, #print-area * { visibility: visible; }
-  #print-area { position: absolute; left: 0; top: 0; width: 100%; padding: 10px; }
+  #print-area { display: block; position: absolute; left: 0; top: 0; width: 100%; padding: 10px; }
 }
-#print-area { font-family: monospace; }
 
 /* ===== ADM — aparência do ADM antigo (só vale dentro do ADM) ===== */
 body.adm { background: #f4f1ea; color: #1c1a17; font-family: 'Archivo', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -294,6 +294,15 @@ body.adm .pedido-oferta .btn { margin: 0; white-space: nowrap; }
 /* Botão "Cheguei no cliente" e "Finalizar corrida" (app do entregador) */
 body.entregas .entrega-btn-cheguei { width: 100%; margin-top: 8px; background: #d92323; color: #fff; }
 body.entregas .entrega-chegou { display: inline-block; background: #2fbf71; color: #fff; font-size: 13px; font-weight: 800; border-radius: 999px; padding: 6px 12px; margin-top: 10px; }
+/* Retirar e coletar o pedido na loja (app do entregador) */
+body.entregas .entrega-retirar { background: #efe9dd; border: 2px solid #d92323; border-radius: 12px; padding: 12px; margin-top: 12px; font-size: 16px; font-weight: 800; text-align: center; color: #1c1a17; }
+body.entregas .entrega-btn-coletado { width: 100%; margin-top: 8px; }
+body.entregas .entrega-coletado { display: inline-block; background: #2fbf71; color: #fff; font-size: 13px; font-weight: 800; border-radius: 999px; padding: 6px 12px; margin-top: 10px; }
+/* Receber em dinheiro na entrega: pedido e entrega separados */
+body.entregas .entrega-dinheiro { background: #fff3e0; border: 2px solid #e65100; border-radius: 12px; padding: 12px; margin-top: 12px; font-size: 15px; color: #1c1a17; }
+body.entregas .entrega-dinheiro > div { margin-top: 4px; }
+body.entregas .entrega-dinheiro-total { border-top: 1px solid #e65100; padding-top: 6px; font-size: 16px; }
+body.entregas .entrega-btn-recebi { width: 100%; margin-top: 8px; }
 body.entregas .entrega-btn-entregue { width: 100%; margin-top: 8px; }
 /* Pagamento na entrega */
 body.entregas .entrega-pagamento { border-radius: 12px; padding: 12px; margin-top: 12px; font-size: 15px; }
