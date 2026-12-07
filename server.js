@@ -1523,11 +1523,13 @@ app.get('/api/admin/reports', requireAdmin, asyncHandler(async (req, res) => {
   let start, end, label;
   const iso = (dt) => dt.toISOString().slice(0, 10);
   if (period === 'weekly') {
+    // Semana = últimos 7 dias (do dia de referência para trás, inclusive),
+    // para os valores aparecerem mesmo quando a semana do calendário
+    // começou hoje (ex.: domingo) e ainda não houve venda no dia.
     const dt = new Date(Date.UTC(y, m - 1, d));
-    const dow = dt.getUTCDay();
-    start = new Date(Date.UTC(y, m - 1, d - dow));
-    end = new Date(Date.UTC(y, m - 1, d - dow + 6));
-    label = `Semana de ${iso(start)} a ${iso(end)}`;
+    start = new Date(Date.UTC(y, m - 1, d - 6));
+    end = dt;
+    label = `Últimos 7 dias (${iso(start).split('-').reverse().join('/')} a ${iso(end).split('-').reverse().join('/')})`;
   } else if (period === 'monthly') {
     start = new Date(Date.UTC(y, m - 1, 1));
     end = new Date(Date.UTC(y, m, 0));
@@ -1550,7 +1552,10 @@ app.get('/api/admin/reports', requireAdmin, asyncHandler(async (req, res) => {
   const series = {};
   for (const o of rows) {
     if (o.status !== 'accepted' && o.status !== 'delivered') continue;
-    const key = period === 'annual' ? String(o.order_date).slice(0, 7) : String(o.order_date).slice(0, 10);
+    // order_date vem do Postgres como Date; String(date) daria "Sat Dec 05",
+    // então usa ISO para a chave ficar "2026-12-05" (ou "2026-12" no anual).
+    const d = o.order_date instanceof Date ? o.order_date.toISOString().slice(0, 10) : String(o.order_date).slice(0, 10);
+    const key = period === 'annual' ? d.slice(0, 7) : d;
     series[key] = (series[key] || 0) + Number(o.total);
   }
   res.json({ ...rep, label, period, start: iso(start), end: iso(end), series });
