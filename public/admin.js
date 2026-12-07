@@ -310,6 +310,7 @@ const SONS_ALERTA = {
   'sino': { nome: 'Sino', desc: 'Sino com ressonância' },
   'bip-longo': { nome: 'Bip longo', desc: 'Um bip longo' },
   'toque-curto': { nome: 'Toque curto', desc: 'Um toque rápido' },
+  'sino-cozinha': { nome: 'Sino de cozinha', desc: 'Ding de sino de balcão' },
 };
 const SOM_PADRAO = 'bip-duplo';
 const LS_SOM = 'senshi-alerta-som';
@@ -364,6 +365,15 @@ function tocarSomAlerta(id) {
       beepSom(t, 880, 0.9, 'sine', 0.25);
     } else if (id === 'toque-curto') {
       beepSom(t, 1200, 0.15, 'square', 0.15);
+    } else if (id === 'sino-cozinha') {
+      /* Sino de cozinha (sininho de balcão): "ding" metálico — fundamental
+         aguda com parciais inarmônicos e decaimento natural, mais um segundo
+         toque bem mais suave, como o sino tocado duas vezes. */
+      beepSom(t, 2093, 1.5, 'sine', 0.35);
+      beepSom(t, 3136, 1.0, 'sine', 0.18);
+      beepSom(t, 4186, 0.6, 'sine', 0.08);
+      beepSom(t + 0.45, 2093, 0.8, 'sine', 0.12);
+      beepSom(t + 0.45, 3136, 0.5, 'sine', 0.06);
     } else { // bip-duplo (padrão)
       beepSom(t, 880, 0.25, 'sine', 0.25);
       beepSom(t + 0.35, 880, 0.25, 'sine', 0.25);

@@ -4,6 +4,13 @@ a { color: inherit; }
 header.topo { background: #111; color: #fff; padding: 16px; text-align: center; position: sticky; top: 0; z-index: 5; }
 header.topo h1 { margin: 0; font-size: 28px; letter-spacing: normal; word-spacing: normal; }
 header.topo p { margin: 4px 0 0; font-size: 13px; color: #ffd9a0; }
+/* Capa do cardápio (só na página do cliente): foto real do Combo 01 */
+.capa { position: relative; width: 100%; overflow: hidden; background: #fbf1e6; }
+.capa img { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 240px; object-fit: contain; background: #fbf1e6; margin: 0 auto; }
+/* Título da tela, em texto escuro abaixo da capa (a capa agora é o logotipo, que já traz o nome) */
+.capa-titulo { margin: 0 0 8px; font-size: 22px; font-weight: 900; color: #1c1a17; }
+.capa-legenda { margin: 0 0 8px; font-size: 13px; color: #6f6a5e; }
+.hub-subtitulo { margin: 0 0 16px; font-size: 14px; font-weight: 700; color: #6f6a5e; text-align: center; }
 .status { display: inline-block; margin-top: 8px; padding: 5px 12px; border-radius: 20px; font-size: 13px; font-weight: 700; background: #2e7d32; color: #fff; }
 .status.fechado { background: #b71c1c; }
 .status.aviso { background: #e65100; }
@@ -399,3 +406,15 @@ body.adm .caixa-resumo-linha.total { border-top: 2px solid #e3ddd0; margin-top: 
 body.adm .caixa-resumo-linha.total b { color: #2fbf71; }
 body.adm #abrirCaixaArea input { margin-bottom: 8px; }
 body.adm #btnFecharCaixa { width: 100%; margin-top: 10px; }
+
+/* ===== Hub — um app só (cardápio, ADM e entregas) ===== */
+main.hub { max-width: 736px; margin: 0 auto; padding: 16px 12px 40px; }
+.hub-card { display: flex; gap: 14px; align-items: center; background: #fffdf8; border: 1px solid #e3ddd0; border-radius: 14px; padding: 18px 16px; margin-bottom: 12px; text-decoration: none; color: #1c1a17; min-height: 76px; }
+.hub-card .hub-icone { font-size: 32px; flex-shrink: 0; }
+.hub-card b { display: block; font-size: 18px; font-weight: 800; }
+.hub-card span span { font-size: 13px; color: #6f6a5e; }
+.hub-card .hub-seta { margin-left: auto; font-size: 26px; color: #d92323; font-weight: 900; flex-shrink: 0; }
+.hub-nota { font-size: 13px; color: #6f6a5e; text-align: center; margin-top: 16px; }
+/* Link "Trocar de tela" no cabeçalho das três telas */
+.trocar-tela { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 700; color: #ffd9a0; }
+body.entregas .trocar-tela { color: #6f6a5e; }
