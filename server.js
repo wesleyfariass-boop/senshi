@@ -206,7 +206,7 @@ function pixPayload(chave, valor, txid) {
 }
 
 /* Sons de alerta válidos (mesma lista do ADM). */
-const SONS_ALERTA_VALIDOS = ['bip-duplo', 'apito', 'sino', 'bip-longo', 'toque-curto'];
+const SONS_ALERTA_VALIDOS = ['bip-duplo', 'apito', 'sino', 'bip-longo', 'toque-curto', 'sino-cozinha'];
 
 /* Entregador cadastrado, no formato da API (nunca devolve a senha). */
 const ONLINE_JANELA_MS = 5 * 60 * 1000; // app do entregador consulta a cada 5s
