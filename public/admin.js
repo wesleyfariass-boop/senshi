@@ -46,7 +46,19 @@ function mostrarPainel() {
   carregarTudo();
   setInterval(carregarPedidos, 5000);
   setInterval(carregarStatus, 10000);
+  abrirAbaPorHash();
 }
+
+// Abre a aba indicada no hash da URL (ex.: /admin#entregadores abre a
+// aba Entregadores) — usado pelo hub do app único.
+function abrirAbaPorHash() {
+  if ($('#painel').classList.contains('hidden')) return;
+  const aba = (location.hash || '').replace('#', '');
+  if (!['pedidos', 'cardapio', 'caixa', 'relatorios', 'entregadores', 'config'].includes(aba)) return;
+  const b = document.querySelector(`nav.abas button[data-aba="${aba}"]`);
+  if (b) b.click();
+}
+window.addEventListener('hashchange', abrirAbaPorHash);
 
 async function login() {
   const erro = $('#erroLogin');
