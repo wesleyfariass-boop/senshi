@@ -1587,7 +1587,9 @@ app.get('/api/admin/reports/saved', requireAdmin, asyncHandler(async (req, res) 
     [today]
   );
   for (const r of missing.rows) {
-    const date = String(r.order_date).slice(0, 10);
+    // order_date vem do Postgres como Date; String(date) daria "Sat Dec 05",
+    // que o Postgres recusa como data e derrubava a rota com erro 500.
+    const date = r.order_date instanceof Date ? r.order_date.toISOString().slice(0, 10) : String(r.order_date).slice(0, 10);
     const { rows } = await pool.query('SELECT * FROM orders WHERE order_date = $1 ORDER BY daily_number', [date]);
     const rep = reportFromOrders(date, rows);
     await pool.query(
@@ -1598,7 +1600,7 @@ app.get('/api/admin/reports/saved', requireAdmin, asyncHandler(async (req, res) 
   }
   const { rows } = await pool.query('SELECT * FROM daily_reports ORDER BY report_date DESC');
   res.json(rows.map((r) => ({
-    date: String(r.report_date).slice(0, 10), total: Number(r.total), orderCount: r.order_count,
+    date: r.report_date instanceof Date ? r.report_date.toISOString().slice(0, 10) : String(r.report_date).slice(0, 10), total: Number(r.total), orderCount: r.order_count,
     amountToReceive: Number(r.amount_to_receive), byPayment: r.by_payment, orders: r.orders, savedAt: r.saved_at,
   })));
 }));
