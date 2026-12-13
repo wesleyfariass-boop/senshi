@@ -631,6 +631,19 @@ async function ativarNotificacoes() {
   }
 }
 $('#btnNotificacoes').onclick = ativarNotificacoes;
+/* Botão embaixo do Copiar código Pix: paga a taxa em dinheiro da corrida atual. */
+$('#btnTaxaDinheiroPix').onclick = async (e) => {
+  const o = (ULTIMAS_ENTREGAS || []).find((x) => x.courierArrived && !x.cashToReceive
+    && x.deliveryFee != null && x.deliveryFee > 0 && !x.deliveryFeePaid);
+  if (!o) {
+    $('#taxaDinheiroMsg').innerHTML = '<div class="erro">Nenhuma entrega aguardando pagamento agora. Esse botão funciona quando você já chegou no cliente.</div>';
+    return;
+  }
+  $('#taxaDinheiroMsg').innerHTML = '';
+  await marcarTaxaDinheiro(o.id, e.currentTarget);
+  e.currentTarget.disabled = false;
+  e.currentTarget.textContent = '💵 Pagamento em dinheiro';
+};
 if ('Notification' in window && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw-entregas.js').catch(() => {});
   const b = $('#btnNotificacoes');
