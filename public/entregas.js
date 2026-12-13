@@ -148,10 +148,22 @@ function extrairChavePix(texto) {
   return m[2].slice(0, Number(m[1])).trim();
 }
 
+/* QR e botão em dinheiro só aparecem ao finalizar: entregador já chegou no cliente. */
+function temPagamentoFinal() {
+  return (ULTIMAS_ENTREGAS || []).some((o) => o.courierArrived && !o.cashToReceive
+    && o.deliveryFee != null && o.deliveryFee > 0 && !o.deliveryFeePaid);
+}
+async function atualizarPagamentoFinal() {
+  const mostrar = temPagamentoFinal();
+  $('#btnTaxaDinheiroPix').classList.toggle('hidden', !mostrar);
+  if (!mostrar) { $('#pixQrArea').classList.add('hidden'); $('#taxaDinheiroMsg').innerHTML = ''; return; }
+  await mostrarQrPix();
+}
+
 async function mostrarQrPix() {
   const chave = chavePixSalva();
   const area = $('#pixQrArea');
-  if (!chave) { area.classList.add('hidden'); return; }
+  if (!chave || !temPagamentoFinal()) { area.classList.add('hidden'); if (chave) $('#pixChave').value = chave; return; }
   $('#pixChave').value = chave;
   try {
     const d = await api('/api/delivery/qr-preview', { method: 'POST', body: JSON.stringify({ key: chave }) });
@@ -174,7 +186,7 @@ async function salvarPix() {
       MEU_CADASTRO = d.courier;
     } catch (e) { $('#pixMsg').innerHTML = `<div class="erro">${esc(e.message)}</div>`; return; }
   }
-  $('#pixMsg').innerHTML = '<div class="okmsg">Chave Pix salva. Esse é o QR que o cliente vai ver no final da corrida.</div>';
+  $('#pixMsg').innerHTML = '<div class="okmsg">Chave Pix salva. O QR aparece quando você chegar no cliente, pra finalizar a entrega.</div>';
   await mostrarQrPix();
 }
 
@@ -457,6 +469,7 @@ async function carregarPedidos() {
     const d = await api('/api/delivery/orders');
     const lista = d.orders || [];
     ULTIMAS_ENTREGAS = lista;
+    atualizarPagamentoFinal();
     if (lista.some((o) => o.etapa === 'saiu')) iniciarLocalizacao();
     else pararLocalizacao();
     $('#resumoEntregas').textContent = lista.length
