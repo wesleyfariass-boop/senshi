@@ -375,6 +375,13 @@ function cardEntrega(o) {
     <button class="btn verde entrega-btn-recebi" data-recebi="${o.id}" type="button">💰 Recebi o pagamento</button>`
     : '';
   const recebido = o.cashPaid ? '<div class="entrega-coletado">✓ Dinheiro recebido</div>' : '';
+  const taxaDinheiro = (!o.cashToReceive && o.deliveryFee != null && o.deliveryFee > 0 && !o.deliveryFeePaid)
+    ? `<div class="entrega-dinheiro">
+      <b>🛵 Taxa de entrega: ${BRL(o.deliveryFee)}</b>
+      <div>Cliente paga no Pix pelo QR Code ou em dinheiro pra você.</div>
+    </div>
+    <button class="btn verde entrega-btn-taxa-dinheiro" data-taxa-dinheiro="${o.id}" type="button">💵 Pagamento em dinheiro</button>`
+    : '';
   return `<article class="entrega-card ${o.etapa === 'saiu' ? 'saiu' : ''}">
     <div class="entrega-linha1"><span class="entrega-num">#${o.dailyNumber}</span><span class="entrega-pilula ${o.etapa === 'saiu' ? 'saiu' : ''}">${ETAPA_TXT[o.etapa] || o.etapa}</span></div>
     ${ehMinha ? '<div class="entrega-minha">★ Minha entrega</div>' : ''}
@@ -394,6 +401,7 @@ function cardEntrega(o) {
     <button class="btn entrega-btn-cheguei" data-cheguei="${o.id}" type="button">📍 Cheguei no cliente</button>`
         : `<div class="entrega-chegou">✓ Cheguei no endereço</div>
     ${dinheiro}
+    ${taxaDinheiro}
     ${recebido}
     <button class="btn verde entrega-btn-entregue" data-entregue="${o.id}" type="button">🏁 Finalizar corrida</button>`}
   </article>`;
@@ -461,6 +469,7 @@ async function carregarPedidos() {
     document.querySelectorAll('[data-cheguei]').forEach((b) => { b.onclick = () => marcarCheguei(b.dataset.cheguei, b); });
     document.querySelectorAll('[data-coletado]').forEach((b) => { b.onclick = () => marcarColetado(b.dataset.coletado, b); });
     document.querySelectorAll('[data-recebi]').forEach((b) => { b.onclick = () => marcarRecebi(b.dataset.recebi, b); });
+    document.querySelectorAll('[data-taxa-dinheiro]').forEach((b) => { b.onclick = () => marcarTaxaDinheiro(b.dataset.taxaDinheiro, b); });
   } catch (e) {
     if (/401|Código|inválido/i.test(e.message)) {
       token = '';
@@ -501,6 +510,23 @@ async function marcarRecebi(id, btn) {
     alert(e.message);
     btn.disabled = false;
     btn.textContent = '💰 Recebi o pagamento';
+  }
+}
+
+/* Cliente pagou a taxa de entrega em dinheiro: confirma e finaliza a corrida. */
+async function marcarTaxaDinheiro(id, btn) {
+  const o = ULTIMAS_ENTREGAS.find((x) => String(x.id) === String(id));
+  if (!confirm(`Cliente pagou a entrega em dinheiro${o && o.deliveryFee ? ' (' + BRL(o.deliveryFee) + ')' : ''}? Isso finaliza a corrida #${o ? o.dailyNumber : id}.`)) return;
+  btn.disabled = true;
+  btn.textContent = 'Salvando…';
+  try {
+    await api(`/api/delivery/orders/${id}/delivery-fee-paid`, { method: 'POST' });
+    await api(`/api/delivery/orders/${id}/delivered`, { method: 'POST' });
+    await carregarTudo();
+  } catch (e) {
+    alert(e.message);
+    btn.disabled = false;
+    btn.textContent = '💵 Pagamento em dinheiro';
   }
 }
 
