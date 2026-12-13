@@ -589,6 +589,54 @@ $('#minhaFoto').addEventListener('change', async (e) => {
     $('#fotoMsg').innerHTML = '<div class="okmsg">Foto atualizada.</div>';
   } catch (err) { $('#fotoMsg').innerHTML = `<div class="erro">${esc(err.message)}</div>`; }
 });
+/* Notificação push: alerta vibrando mesmo com app fechado/outra aba. */
+function chaveVapidParaBytes(base64) {
+  const pad = '='.repeat((4 - (base64.length % 4)) % 4);
+  const b64 = (base64 + pad).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(b64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+async function ativarNotificacoes() {
+  const msg = $('#notifMsg');
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      msg.innerHTML = '<div class="erro">Este aparelho não aceita notificação pelo navegador. No iPhone, salve o app na tela inicial e abra por ele.</div>';
+      return;
+    }
+    const permissao = await Notification.requestPermission();
+    if (permissao !== 'granted') {
+      msg.innerHTML = '<div class="erro">Permissão negada. Libere as notificações nas configurações do aparelho.</div>';
+      return;
+    }
+    const reg = await navigator.serviceWorker.register('/sw-entregas.js');
+    await navigator.serviceWorker.ready;
+    const { publicKey } = await api('/api/delivery/push-key');
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: chaveVapidParaBytes(publicKey),
+      });
+    }
+    await api('/api/delivery/push-subscribe', {
+      method: 'POST', body: JSON.stringify({ subscription: sub.toJSON() }),
+    });
+    msg.innerHTML = '<div class="okmsg">✓ Notificações ativadas. Quando o SENSHI chamar, o alerta chega vibrando mesmo com o app fechado.</div>';
+    $('#btnNotificacoes').textContent = '✓ Notificações ativadas';
+  } catch (e) {
+    msg.innerHTML = `<div class="erro">Não consegui ativar: ${esc(e.message)}</div>`;
+  }
+}
+$('#btnNotificacoes').onclick = ativarNotificacoes;
+if ('Notification' in window && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw-entregas.js').catch(() => {});
+  const b = $('#btnNotificacoes');
+  if (b) b.textContent = '✓ Notificações ativadas';
+}
+
 $('#btnAtualizar').onclick = carregarTudo;
 $('#btnSalvarPix').onclick = salvarPix;
 $('#btnCopiarPixEntrega').onclick = async () => {
