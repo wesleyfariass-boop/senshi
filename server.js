@@ -641,6 +641,8 @@ function deliveryOrderOut(r) {
     deliveryStatus: r.delivery_status || 'none',
     courierArrived: !!r.courier_arrived,
     courierCollected: !!r.courier_collected,
+    deliveryFee: r.delivery_fee != null ? Number(r.delivery_fee) : null,
+    deliveryFeePaid: !!r.delivery_fee_paid,
     cashPaid: isCash && r.payment_status === 'paid',
     cashToReceive: (r.courier_arrived && cashPending)
       ? {
