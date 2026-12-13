@@ -418,3 +418,77 @@ main.hub { max-width: 736px; margin: 0 auto; padding: 16px 12px 40px; }
 /* Link "Trocar de tela" no cabeçalho das três telas */
 .trocar-tela { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 700; color: #ffd9a0; }
 body.entregas .trocar-tela { color: #6f6a5e; }
+
+/* ===== SENSHI Premium — cliente e entregador (aparência primeiro mundo) ===== */
+body:not(.adm) {
+  font-family: 'Archivo', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: linear-gradient(180deg, #141210 0, #1d1915 220px, #f6f1e7 221px, #f6f1e7 100%);
+  color: #1c1a17;
+  -webkit-font-smoothing: antialiased;
+}
+body:not(.adm) .capa { background: #141210; }
+body:not(.adm) .capa img { background: #141210; max-height: 210px; }
+body:not(.adm) header.topo {
+  background: transparent; color: #f6f1e7; position: static;
+  max-width: 760px; margin: 0 auto; padding: 4px 16px 18px; text-align: left;
+}
+body:not(.adm) .capa-titulo { color: #fff; font-size: 26px; letter-spacing: .14em; }
+body:not(.adm) header.topo p, body:not(.adm) .capa-legenda { color: #cbbfa9; }
+body:not(.adm) .status { background: #2fbf71; box-shadow: 0 6px 18px rgba(47,191,113,.35); padding: 6px 14px; }
+body:not(.adm) .status.fechado { background: #d92323; box-shadow: 0 6px 18px rgba(217,35,35,.35); }
+body:not(.adm) main { padding-top: 18px; }
+body:not(.adm) .cats {
+  background: rgba(246,241,231,.92); backdrop-filter: blur(10px);
+  padding: 10px 2px; margin: 0 -2px;
+}
+body:not(.adm) .cats button {
+  border: 1px solid #e0d5c0; background: #fffdf8; border-radius: 999px;
+  padding: 10px 18px; font-weight: 800; color: #4a4234;
+  box-shadow: 0 2px 8px rgba(28,26,23,.06);
+}
+body:not(.adm) .cats button.ativo { background: #141210; color: #f6f1e7; border-color: #141210; }
+body:not(.adm) h2.cat { font-size: 22px; font-weight: 900; letter-spacing: .02em; margin: 24px 0 12px; }
+body:not(.adm) h2.cat::after { content: ""; display: block; width: 44px; height: 4px; border-radius: 4px; background: #d92323; margin-top: 6px; }
+body:not(.adm) .item {
+  background: #fffdf8; border: 1px solid #ece2cf; border-radius: 20px;
+  padding: 14px; margin-bottom: 14px; gap: 14px;
+  box-shadow: 0 10px 28px rgba(28,26,23,.08);
+}
+body:not(.adm) .item img { width: 104px; height: 104px; border-radius: 16px; }
+body:not(.adm) .item .nome { font-size: 17px; font-weight: 900; }
+body:not(.adm) .item .desc { color: #7a6f5c; line-height: 1.45; }
+body:not(.adm) .item .preco { font-size: 19px; font-weight: 900; color: #b71c1c; }
+body:not(.adm) .addbtn {
+  background: linear-gradient(135deg, #e53935, #b71c1c); border-radius: 999px;
+  padding: 12px 20px; font-weight: 900; box-shadow: 0 8px 20px rgba(217,35,35,.35);
+}
+body:not(.adm) .qtd button { width: 38px; height: 38px; border: 1px solid #e0d5c0; font-weight: 900; }
+body:not(.adm) .carrinho {
+  left: 12px; right: 12px; bottom: 12px; border-radius: 20px;
+  background: rgba(20,18,16,.96); backdrop-filter: blur(10px);
+  box-shadow: 0 18px 40px rgba(0,0,0,.35); padding: 14px 18px;
+}
+body:not(.adm) .carrinho button { background: linear-gradient(135deg, #e53935, #b71c1c); border-radius: 999px; padding: 14px 22px; }
+body:not(.adm) section.painel, body.entregas .meupix-card, body.entregas .perfil-entregador {
+  background: #fffdf8; border: 1px solid #ece2cf; border-radius: 20px;
+  box-shadow: 0 10px 28px rgba(28,26,23,.08); padding: 18px;
+}
+body:not(.adm) input, body:not(.adm) select, body:not(.adm) textarea {
+  border: 1px solid #e0d5c0; border-radius: 14px; padding: 13px; background: #fff;
+}
+body:not(.adm) input:focus, body:not(.adm) select:focus, body:not(.adm) textarea:focus {
+  outline: 2px solid rgba(217,35,35,.35); border-color: #d92323;
+}
+body:not(.adm) .btn { background: #141210; border-radius: 999px; padding: 14px 20px; font-weight: 900; }
+body:not(.adm) .btn.verde { background: linear-gradient(135deg, #34c759, #1e9e57); box-shadow: 0 8px 20px rgba(47,191,113,.3); }
+body:not(.adm) .btn.vermelho { background: linear-gradient(135deg, #e53935, #b71c1c); }
+body:not(.adm) .pagamento button { border: 2px solid #e0d5c0; border-radius: 16px; padding: 15px; }
+body:not(.adm) .pagamento button.sel { border-color: #d92323; background: #fff1f1; }
+body:not(.adm) .badge { border-radius: 999px; padding: 3px 10px; font-weight: 800; }
+body.entregas .entrega-card, body.entregas .oferta-card {
+  background: #fffdf8; border: 1px solid #ece2cf; border-radius: 20px;
+  box-shadow: 0 10px 28px rgba(28,26,23,.08);
+}
+body.entregas h2, body.entregas h3 { font-weight: 900; }
+button { transition: transform .12s ease, opacity .12s ease; }
+button:active { transform: scale(.97); }
