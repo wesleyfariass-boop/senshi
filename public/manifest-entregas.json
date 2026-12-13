@@ -1,0 +1,1 @@
+{"background_color":"#fbf1e6","description":"App exclusivo do entregador SENSHI","display":"standalone","icons":[{"sizes":"192x192","src":"/images/icon-senshi-192.png","type":"image/png"},{"sizes":"512x512","src":"/images/icon-senshi.png","type":"image/png"}],"name":"SENSHI Entregador","scope":"/entregas","short_name":"Entregador","start_url":"/entregas","theme_color":"#d92323"}
