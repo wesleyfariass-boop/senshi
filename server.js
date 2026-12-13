@@ -24,6 +24,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const QRCode = require('qrcode');
+const webpush = require('web-push');
 const { Pool } = require('pg');
 
 const PORT = process.env.PORT || 3000;
@@ -422,6 +423,15 @@ async function initDb() {
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS etapa TEXT NOT NULL DEFAULT 'recebido';
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS fulfillment TEXT NOT NULL DEFAULT 'entrega';
     ALTER TABLE couriers ADD COLUMN IF NOT EXISTS last_seen TIMESTAMPTZ;
+    ALTER TABLE settings ADD COLUMN IF NOT EXISTS vapid_public TEXT;
+    ALTER TABLE settings ADD COLUMN IF NOT EXISTS vapid_private TEXT;
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id SERIAL PRIMARY KEY,
+      endpoint TEXT NOT NULL UNIQUE,
+      subscription JSONB NOT NULL,
+      courier_id INTEGER,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
   `);
 
   // Seed das configurações (só na primeira vez).
@@ -710,6 +720,58 @@ app.post('/api/delivery/login', asyncHandler(async (req, res) => {
 }));
 
 /* Dados do entregador logado (nome, foto, Pix) — ou null no código compartilhado. */
+/* Notificação push pro entregador (mesmo com o app fechado/em outra aba).
+   Chaves VAPID geradas uma vez e guardadas no banco (settings). */
+let vapidKeys = null;
+async function getVapidKeys() {
+  if (vapidKeys) return vapidKeys;
+  const { rows } = await pool.query('SELECT vapid_public, vapid_private FROM settings WHERE id = 1');
+  let pub = rows[0] && rows[0].vapid_public;
+  let priv = rows[0] && rows[0].vapid_private;
+  if (!pub || !priv) {
+    const k = webpush.generateVAPIDKeys();
+    pub = k.publicKey; priv = k.privateKey;
+    await pool.query('UPDATE settings SET vapid_public = $1, vapid_private = $2 WHERE id = 1', [pub, priv]);
+  }
+  vapidKeys = { publicKey: pub, privateKey: priv };
+  webpush.setVapidDetails('mailto:senshipindorama@gmail.com', pub, priv);
+  return vapidKeys;
+}
+
+async function enviarPushEntregadores(payload) {
+  try {
+    await getVapidKeys();
+    const { rows } = await pool.query('SELECT id, subscription FROM push_subscriptions');
+    await Promise.all(rows.map(async (r) => {
+      try {
+        await webpush.sendNotification(r.subscription, JSON.stringify(payload), { TTL: 600, urgency: 'high' });
+      } catch (e) {
+        if (e && (e.statusCode === 404 || e.statusCode === 410)) {
+          await pool.query('DELETE FROM push_subscriptions WHERE id = $1', [r.id]).catch(() => {});
+        }
+      }
+    }));
+  } catch (e) { /* push é extra; nunca trava a oferta */ }
+}
+
+app.get('/api/delivery/push-key', requireDelivery, asyncHandler(async (req, res) => {
+  const k = await getVapidKeys();
+  res.json({ publicKey: k.publicKey });
+}));
+
+app.post('/api/delivery/push-subscribe', requireDelivery, asyncHandler(async (req, res) => {
+  const sub = req.body && req.body.subscription;
+  if (!sub || typeof sub.endpoint !== 'string' || !sub.keys) {
+    return res.status(400).json({ error: 'Assinatura de notificação inválida.' });
+  }
+  await pool.query(
+    `INSERT INTO push_subscriptions (endpoint, subscription, courier_id) VALUES ($1, $2, $3)
+     ON CONFLICT (endpoint) DO UPDATE SET subscription = $2, courier_id = $3`,
+    [sub.endpoint, JSON.stringify(sub), req.courierId || null]
+  );
+  res.json({ ok: true });
+}));
+
 app.get('/api/delivery/me', requireDelivery, asyncHandler(async (req, res) => {
   res.json({ courier: courierPublic(req.courier) });
 }));
@@ -992,7 +1054,14 @@ app.post('/api/admin/orders/:id/offer', requireAdmin, asyncHandler(async (req, r
     `UPDATE orders SET delivery_fee = $2, delivery_status = 'offered' WHERE id = $1 RETURNING *`,
     [req.params.id, Math.round(valor * 100) / 100]
   );
-  res.json(orderOut(upd.rows[0]));
+  const pedido = upd.rows[0];
+  enviarPushEntregadores({
+    title: '🛵 Novo pedido para entrega!',
+    body: `Pedido #${pedido.daily_number} · Entrega R$ ${Number(pedido.delivery_fee).toFixed(2).replace('.', ',')} · ${pedido.customer_address || ''}`,
+    url: '/entregas',
+    tag: 'senshi-oferta-' + pedido.id,
+  });
+  res.json(orderOut(pedido));
 }));
 
 /* ------------------------------------------------------------------ */
