@@ -495,9 +495,33 @@ async function carregarPedidos() {
   }
 }
 
+async function carregarResumo() {
+  try {
+    const d = await api('/api/delivery/stats');
+    const el = $('#resumoCorridas');
+    if (!d.registrado) {
+      el.innerHTML = '<p>Entre com sua conta de entregador pra ver quantas corridas você fez e quanto acumulou.</p>';
+      return;
+    }
+    const lista = (d.ultimas || []).map((u) =>
+      `<div style="display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid #eee"><span>Pedido #${u.numero} · ${u.data.split('-').reverse().join('/')}</span><b>${BRL(u.valor)}</b></div>`).join('');
+    el.innerHTML = `
+      <div style="display:flex;gap:10px;text-align:center">
+        <div style="flex:1"><b style="font-size:22px">${d.corridasHoje}</b><br>corridas hoje</div>
+        <div style="flex:1"><b style="font-size:22px">${BRL(d.ganhosHoje)}</b><br>acumulado hoje</div>
+      </div>
+      <div style="display:flex;gap:10px;text-align:center;margin-top:10px">
+        <div style="flex:1"><b style="font-size:22px">${d.corridasTotal}</b><br>corridas no total</div>
+        <div style="flex:1"><b style="font-size:22px">${BRL(d.ganhosTotal)}</b><br>acumulado total</div>
+      </div>
+      ${lista ? `<p style="margin:12px 0 0"><b>Últimas corridas</b></p>${lista}` : '<p>Nenhuma corrida finalizada ainda.</p>'}`;
+  } catch (e) { /* resumo é extra, não trava a tela */ }
+}
+
 async function carregarTudo() {
   await carregarOfertas();
   await carregarPedidos();
+  carregarResumo();
 }
 
 async function marcarColetado(id, btn) {
