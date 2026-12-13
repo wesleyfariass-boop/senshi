@@ -795,10 +795,21 @@ app.get('/api/delivery/stats', requireDelivery, asyncHandler(async (req, res) =>
      FROM orders WHERE courier_id = $1 AND etapa = 'entregue' AND order_date = $2`,
     [req.courierId, hoje]
   );
+  const ultimas = await pool.query(
+    `SELECT daily_number, delivery_fee, order_date FROM orders
+     WHERE courier_id = $1 AND etapa = 'entregue'
+     ORDER BY order_date DESC, daily_number DESC LIMIT 20`,
+    [req.courierId]
+  );
   res.json({
     registrado: true,
     corridasTotal: total.rows[0].n, ganhosTotal: Math.round(Number(total.rows[0].g) * 100) / 100,
     corridasHoje: dia.rows[0].n, ganhosHoje: Math.round(Number(dia.rows[0].g) * 100) / 100,
+    ultimas: ultimas.rows.map((r) => ({
+      numero: r.daily_number,
+      valor: Math.round(Number(r.delivery_fee || 0) * 100) / 100,
+      data: r.order_date instanceof Date ? r.order_date.toISOString().slice(0, 10) : String(r.order_date).slice(0, 10),
+    })),
   });
 }));
 
