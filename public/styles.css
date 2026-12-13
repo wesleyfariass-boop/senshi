@@ -492,3 +492,13 @@ body.entregas .entrega-card, body.entregas .oferta-card {
 body.entregas h2, body.entregas h3 { font-weight: 900; }
 button { transition: transform .12s ease, opacity .12s ease; }
 button:active { transform: scale(.97); }
+
+/* Premium 2 — diferença visível */
+body:not(.adm) { background: linear-gradient(180deg, #100e0c 0, #1d1915 340px, #f6f1e7 341px); }
+body:not(.adm) .capa { padding: 14px 14px 0; max-width: 760px; margin: 0 auto; }
+body:not(.adm) .capa img {
+  border-radius: 24px; box-shadow: 0 20px 44px rgba(0,0,0,.45);
+  aspect-ratio: 16 / 8; object-fit: contain; background: #fbf1e6;
+}
+body:not(.adm) .item { border-radius: 24px; }
+body:not(.adm) .item img { width: 116px; height: 116px; border-radius: 18px; }
