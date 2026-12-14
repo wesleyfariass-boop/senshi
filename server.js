@@ -444,6 +444,14 @@ async function initDb() {
     );
   }
 
+  // Ajuste único pedido pelo dono (2026-12-14): Temaki Salmão Hot Frito = R$37.
+  await pool.query('ALTER TABLE settings ADD COLUMN IF NOT EXISTS temaki_hot_37 BOOLEAN NOT NULL DEFAULT FALSE');
+  const ajuste = await pool.query('SELECT temaki_hot_37 FROM settings WHERE id = 1');
+  if (ajuste.rows.length && !ajuste.rows[0].temaki_hot_37) {
+    await pool.query("UPDATE menu_items SET price = 37 WHERE name = 'Temaki Salmão Hot Frito'");
+    await pool.query('UPDATE settings SET temaki_hot_37 = TRUE WHERE id = 1');
+  }
+
   // Seed do cardápio (só se a tabela estiver vazia) — 27 itens com foto real.
   const count = await pool.query('SELECT COUNT(*)::int AS n FROM menu_items');
   if (count.rows[0].n === 0) {
