@@ -558,6 +558,10 @@ app.post('/api/public/orders', asyncHandler(async (req, res) => {
     orderItems.push({ id: db.id, name: db.name, units: db.units, price, qty, ...(melhor ? { promo: melhor.promo.name } : {}) });
   }
   total = Math.round(total * 100) / 100;
+  const addrNorm=(customer.address||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const taxas=[['pindorama',3],['botafogo',7],['santa terezinha',8],['santa teresinha',8],['bom sucesso',7]];
+  const taxaAchada=modo==='entrega'?taxas.find(([b])=>addrNorm.includes(b)):null;
+  const deliveryFee=modo==='retirada'?0:(taxaAchada?taxaAchada[1]:null);
 
   const client = await pool.connect();
   try {
@@ -570,8 +574,8 @@ app.post('/api/public/orders', asyncHandler(async (req, res) => {
     const inserted = await client.query(
       `INSERT INTO orders
          (daily_number, order_date, customer_name, customer_phone, customer_address,
-          payment_method, pix_confirmed, change_for, items, subtotal, total, status, payment_status, fulfillment)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'new',$12,$13)
+          payment_method, pix_confirmed, change_for, items, subtotal, total, status, payment_status, fulfillment, delivery_fee)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'new',$12,$13,$14)
        RETURNING id, daily_number, created_at`,
       [dailyNumber, now.date, customer.name.trim(), customer.phone.trim(), (customer.address || '').trim(),
        method, method === 'pix', changeFor ? Number(changeFor) : null,
@@ -582,7 +586,8 @@ app.post('/api/public/orders', asyncHandler(async (req, res) => {
       id: inserted.rows[0].id,
       dailyNumber,
       total,
-      totalFormatted: BRL(total),
+      totalFormatted: BRL(total + (deliveryFee || 0)),
+      deliveryFee,
       date: now.date,
       fulfillment: modo,
       whatsapp: settings.whatsapp,
@@ -1348,6 +1353,10 @@ app.post('/api/admin/orders', requireAdmin, asyncHandler(async (req, res) => {
     orderItems.push({ id: db.id, name: db.name, units: db.units, price, qty });
   }
   total = Math.round(total * 100) / 100;
+  const addrNorm=(customer.address||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const taxas=[['pindorama',3],['botafogo',7],['santa terezinha',8],['santa teresinha',8],['bom sucesso',7]];
+  const taxaAchada=modo==='entrega'?taxas.find(([b])=>addrNorm.includes(b)):null;
+  const deliveryFee=modo==='retirada'?0:(taxaAchada?taxaAchada[1]:null);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
