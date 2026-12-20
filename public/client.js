@@ -272,6 +272,8 @@ function totalCarrinho() {
   }, 0);
 }
 
+const TAXAS_ENTREGA=[['pindorama',3],['botafogo',7],['santa terezinha',8],['santa teresinha',8],['bom sucesso',7]];
+function taxaEntrega(){ if(fulfillment==='retirada') return 0; const e=($('#endereco')?.value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(); const t=TAXAS_ENTREGA.find(([b])=>e.includes(b)); return t?t[1]:null; }
 function renderCarrinho() {
   const total = totalCarrinho();
   const n = Object.values(cart).reduce((a, b) => a + b, 0);
@@ -283,7 +285,7 @@ function renderCarrinho() {
   }).join('');
   $('#resumoCarrinho').innerHTML = n === 0
     ? '<p>Seu carrinho está vazio.</p>'
-    : `${linhas}<p><b>Total: ${BRL(total)}</b> · ${fulfillment === 'retirada' ? 'Retirada no local — sem taxa de entrega' : 'Taxa de entrega: a combinar'}</p>`;
+    : `${linhas}<p>Subtotal: ${BRL(total)}<br>${fulfillment==='retirada'?'Retirada no local — sem taxa de entrega':(taxaEntrega()==null?'Taxa de entrega: informe o bairro no endereço (Pindorama, Botafogo, Santa Terezinha ou Bom Sucesso)':`Taxa de entrega: <b>${BRL(taxaEntrega())}</b>`)}<br><b>Total: ${BRL(total+(taxaEntrega()||0))}</b></p>`;
   atualizarFinalizar();
 }
 
@@ -316,6 +318,7 @@ document.querySelectorAll('#entregaRetirada button').forEach((b) => {
   };
 });
 
+$('#endereco').addEventListener('input',renderCarrinho);
 $('#copiarPixTopo').onclick = () => copiar(STORE.pixKey).then(() => { $('#copiarPixTopo').textContent = 'Copiado!'; });
 $('#copiarPixCheckout').onclick = () => copiar(STORE.pixKey).then(() => { $('#copiarPixCheckout').textContent = 'Copiado!'; });
 $('#apagarDados').onclick = () => { localStorage.removeItem(DADOS_KEY); location.reload(); };
@@ -371,7 +374,7 @@ $('#btnFinalizar').onclick = async () => {
         const m = MENU.find((x) => x.id === id);
         return m ? `• ${q}x ${m.name} — ${BRL(precoItem(m) * q)}` : '';
       }).join('\n') +
-      `\n\n*Total: ${data.totalFormatted}*\n\n*Nome:* ${customer.name}\n*WhatsApp:* ${customer.phone}\n${fulfillment === 'retirada' ? '*Retirada no local*\n' : `*Endereço:* ${customer.address}\n`}*Pagamento:* ${payment}`
+      `\n\n*Total: ${data.totalFormatted}*\n\n*Nome:* ${customer.name}\n*WhatsApp:* ${customer.phone}\n${fulfillment === 'retirada' ? '*Retirada no local*\n' : `*Endereço:* ${customer.address}\n*Taxa de entrega:* ${data.deliveryFee!=null?BRL(data.deliveryFee):'a combinar'}\n`}*Pagamento:* ${payment}`
     );
     $('#btnWhatsSucesso').href = `https://wa.me/${STORE.whatsapp}?text=${texto}`;
     cart = {};
