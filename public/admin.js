@@ -916,6 +916,7 @@ async function carregarCaixa() {
 }
 
 async function carregarRelatorios() {
+  carregarCaixaRegistro();
   try {
     const periodo = $('#periodoRel').value;
     const data = $('#dataRel').value || hojeISO();
