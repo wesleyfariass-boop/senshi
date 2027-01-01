@@ -452,7 +452,7 @@ async function initDb() {
     await pool.query('UPDATE settings SET temaki_hot_37 = TRUE WHERE id = 1');
   }
 
-  // Seed do cardápio (só se a tabela estiver vazia) — 27 itens com foto real.
+  // Seed do cardápio (só se a tabela estiver vazia) — 28 itens com foto real.
   const count = await pool.query('SELECT COUNT(*)::int AS n FROM menu_items');
   if (count.rows[0].n === 0) {
     const menuPath = path.join(__dirname, 'menu.json');
@@ -465,6 +465,25 @@ async function initDb() {
       );
     }
     console.log(`Seed: ${menu.length} itens do cardápio.`);
+  }
+
+  // Combo G (2027-01-01, pedido do Wesley, foto aprovada dele): entra
+  // UMA vez no banco já no ar, logo depois do Combo 02. Depois ele
+  // manda no ADM — apagar/pausar lá não volta sozinho.
+  await pool.query('ALTER TABLE settings ADD COLUMN IF NOT EXISTS combo_g_added BOOLEAN NOT NULL DEFAULT FALSE');
+  const comboG = await pool.query('SELECT combo_g_added FROM settings WHERE id = 1');
+  if (comboG.rows.length && !comboG.rows[0].combo_g_added) {
+    const jaTem = await pool.query("SELECT id FROM menu_items WHERE id = 'combog' OR name = 'Combo G'");
+    if (!jaTem.rows.length) {
+      await pool.query('UPDATE menu_items SET sort_order = sort_order + 1 WHERE sort_order >= 3');
+    await pool.query(
+      `INSERT INTO menu_items (id, name, description, units, price, category, image, badge, sort_order, available)
+       VALUES ('combog', 'Combo G', '10 uramaki hot, 10 uramaki cru, 5 dragon, 5 jow e 5 niguiri',
+               '35 peças', 109.90, 'Combos', '/images/combog.jpg', 'Novo', 3, TRUE)
+       ON CONFLICT (id) DO NOTHING`
+      );
+    }
+    await pool.query('UPDATE settings SET combo_g_added = TRUE WHERE id = 1');
   }
 }
 

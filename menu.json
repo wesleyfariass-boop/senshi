@@ -24,6 +24,18 @@
     "available": true
   },
   {
+    "id": "combog",
+    "name": "Combo G",
+    "description": "10 uramaki hot, 10 uramaki cru, 5 dragon, 5 jow e 5 niguiri",
+    "units": "35 peças",
+    "price": 109.9,
+    "category": "Combos",
+    "image": "/images/combog.jpg",
+    "badge": "Novo",
+    "sort_order": 3,
+    "available": true
+  },
+  {
     "id": "combo03",
     "name": "Combo 03",
     "description": "5 uramaki cru, 5 uramaki hot, 3 sashimis, 3 niguiri e 2 jow",
@@ -32,7 +44,7 @@
     "category": "Combos",
     "image": "/images/combo03.jpg",
     "badge": null,
-    "sort_order": 3,
+    "sort_order": 4,
     "available": true
   },
   {
@@ -44,7 +56,7 @@
     "category": "Combos",
     "image": "/images/combo04.jpg",
     "badge": null,
-    "sort_order": 4,
+    "sort_order": 5,
     "available": true
   },
   {
@@ -56,7 +68,7 @@
     "category": "Combos",
     "image": "/images/borabora.jpg",
     "badge": null,
-    "sort_order": 5,
+    "sort_order": 6,
     "available": true
   },
   {
@@ -68,7 +80,7 @@
     "category": "Temakis",
     "image": "/images/temaki-salmao.jpg",
     "badge": null,
-    "sort_order": 6,
+    "sort_order": 7,
     "available": true
   },
   {
@@ -80,7 +92,7 @@
     "category": "Temakis",
     "image": "/images/temaki-grelhado.jpg",
     "badge": "Destaque",
-    "sort_order": 7,
+    "sort_order": 8,
     "available": true
   },
   {
@@ -92,7 +104,7 @@
     "category": "Temakis",
     "image": "/images/temaki-camarao.jpg",
     "badge": null,
-    "sort_order": 8,
+    "sort_order": 9,
     "available": true
   },
   {
@@ -104,7 +116,7 @@
     "category": "Temakis",
     "image": "/images/temaki-kani.jpg",
     "badge": null,
-    "sort_order": 9,
+    "sort_order": 10,
     "available": true
   },
   {
@@ -116,7 +128,7 @@
     "category": "Temakis",
     "image": "/images/temaki-kani-hot.jpg",
     "badge": null,
-    "sort_order": 10,
+    "sort_order": 11,
     "available": true
   },
   {
@@ -128,7 +140,7 @@
     "category": "Temakis",
     "image": "/images/temaki-salmao-hot.jpg",
     "badge": null,
-    "sort_order": 11,
+    "sort_order": 12,
     "available": true
   },
   {
@@ -140,7 +152,7 @@
     "category": "Temakis",
     "image": "/images/temaki-grelhado-hot.jpg",
     "badge": null,
-    "sort_order": 12,
+    "sort_order": 13,
     "available": true
   },
   {
@@ -152,7 +164,7 @@
     "category": "Temakis",
     "image": "/images/temaki-camarao-hot.jpg",
     "badge": null,
-    "sort_order": 13,
+    "sort_order": 14,
     "available": true
   },
   {
@@ -164,7 +176,7 @@
     "category": "Sushis e Rolls",
     "image": "/images/dragon.jpg",
     "badge": null,
-    "sort_order": 14,
+    "sort_order": 15,
     "available": true
   },
   {
@@ -176,7 +188,7 @@
     "category": "Sushis e Rolls",
     "image": "/images/dragon-camarao.jpg",
     "badge": null,
-    "sort_order": 15,
+    "sort_order": 16,
     "available": true
   },
   {
@@ -188,7 +200,7 @@
     "category": "Sushis e Rolls",
     "image": "/images/hossomaki-cru.jpg",
     "badge": null,
-    "sort_order": 16,
+    "sort_order": 17,
     "available": true
   },
   {
@@ -200,7 +212,7 @@
     "category": "Sushis e Rolls",
     "image": "/images/hossomaki-hot.jpg",
     "badge": null,
-    "sort_order": 17,
+    "sort_order": 18,
     "available": true
   },
   {
@@ -212,7 +224,7 @@
     "category": "Sushis e Rolls",
     "image": "/images/uramaki.jpg",
     "badge": null,
-    "sort_order": 18,
+    "sort_order": 19,
     "available": true
   },
   {
@@ -224,7 +236,7 @@
     "category": "Sushis e Rolls",
     "image": "/images/uramaki-hot.jpg",
     "badge": null,
-    "sort_order": 19,
+    "sort_order": 20,
     "available": true
   },
   {
@@ -236,7 +248,7 @@
     "category": "Sushis e Rolls",
     "image": "/images/jow.jpg",
     "badge": null,
-    "sort_order": 20,
+    "sort_order": 21,
     "available": true
   },
   {
@@ -248,7 +260,7 @@
     "category": "Sushis e Rolls",
     "image": "/images/niguiri.jpg",
     "badge": null,
-    "sort_order": 21,
+    "sort_order": 22,
     "available": true
   },
   {
@@ -260,7 +272,7 @@
     "category": "Sushis e Rolls",
     "image": "/images/niguiri-camarao.jpg",
     "badge": null,
-    "sort_order": 22,
+    "sort_order": 23,
     "available": true
   },
   {
@@ -272,7 +284,7 @@
     "category": "Sushis e Rolls",
     "image": "/images/liberaty.jpg",
     "badge": null,
-    "sort_order": 23,
+    "sort_order": 24,
     "available": true
   },
   {
@@ -284,7 +296,7 @@
     "category": "Sushis e Rolls",
     "image": "/images/bighot.jpg",
     "badge": null,
-    "sort_order": 24,
+    "sort_order": 25,
     "available": true
   },
   {
@@ -296,7 +308,7 @@
     "category": "Sushis e Rolls",
     "image": "/images/copo.jpg",
     "badge": null,
-    "sort_order": 25,
+    "sort_order": 26,
     "available": true
   },
   {
@@ -308,7 +320,7 @@
     "category": "Porções e Extras",
     "image": "/images/camarao-cheese.jpg",
     "badge": "Destaque",
-    "sort_order": 26,
+    "sort_order": 27,
     "available": true
   },
   {
@@ -320,7 +332,7 @@
     "category": "Porções e Extras",
     "image": "/images/oniguiri.jpg",
     "badge": null,
-    "sort_order": 27,
+    "sort_order": 28,
     "available": true
   }
 ]
